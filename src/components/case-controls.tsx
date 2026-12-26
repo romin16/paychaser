@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Copy, ExternalLink, Link2, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 export function PaymentLinkCard({
   fullPayUrl,
@@ -14,10 +14,17 @@ export function PaymentLinkCard({
   payPath: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const [displayUrl, setDisplayUrl] = useState(fullPayUrl);
+
+  useEffect(() => {
+    if (fullPayUrl.startsWith("http://localhost:3000/") && typeof window !== "undefined") {
+      setDisplayUrl(`${window.location.origin}${payPath}`);
+    }
+  }, [fullPayUrl, payPath]);
 
   async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(fullPayUrl);
+      await navigator.clipboard.writeText(displayUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -33,8 +40,8 @@ export function PaymentLinkCard({
             <Link2 className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
             Simulated payment link
           </p>
-          <p className="truncate font-mono text-xs text-teal-900" title={fullPayUrl}>
-            {fullPayUrl}
+          <p className="truncate font-mono text-xs text-teal-900" title={displayUrl}>
+            {displayUrl}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -46,11 +53,9 @@ export function PaymentLinkCard({
             )}
             {copied ? "Copied" : "Copy link"}
           </Button>
-          <Link href={payPath}>
-            <Button size="sm">
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              Open pay page
-            </Button>
+          <Link href={payPath} className={buttonVariants({ size: "sm" })}>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Open pay page
           </Link>
         </div>
       </div>

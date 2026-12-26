@@ -101,9 +101,14 @@ export async function processPaymentWithClient(
     }
 
     if (params.amountPaise > outstandingPaise) {
+      const formatted = new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: outstandingPaise % 100 === 0 ? 0 : 2,
+      }).format(outstandingPaise / 100);
       throw new PaymentError(
         400,
-        `Payment amount exceeds remaining balance of ₹${(outstandingPaise / 100).toFixed(2)}.`
+        `Payment amount exceeds remaining balance of ${formatted}.`
       );
     }
 

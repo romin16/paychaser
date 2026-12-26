@@ -15,7 +15,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatIstDate, formatIstDateTime, formatPaise } from "@/lib/format";
+import { formatActionLabel, formatIstDate, formatIstDateTime, formatPaise } from "@/lib/format";
 
 interface AgentRunResult {
   evaluated: number;
@@ -349,8 +349,8 @@ export function DashboardActions() {
                       <Link href={`/cases/${d.invoiceId}`} className="font-mono hover:underline">
                         {d.invoiceNumber}
                       </Link>
-                      <span className="rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px]">
-                        {d.action}
+                      <span className="rounded border border-[var(--border)] bg-[var(--muted)] px-2 py-0.5 text-[11px] font-medium">
+                        {formatActionLabel(d.action)}
                       </span>
                     </li>
                   ))}

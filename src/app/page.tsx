@@ -2,14 +2,13 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
-  CalendarClock,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { DashboardActions } from "@/components/dashboard-actions";
 import { EmptyState, ErrorState } from "@/components/state-views";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -17,7 +16,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { LANGUAGE_LABELS, formatIstDate, formatIstDateTime, formatPaise } from "@/lib/format";
+import {
+  LANGUAGE_LABELS,
+  formatActionLabel,
+  formatIstDate,
+  formatPaise,
+} from "@/lib/format";
 import { getDashboardData } from "@/lib/queries";
 import { INVOICE_STATUSES } from "@/lib/types";
 
@@ -80,21 +84,19 @@ export default async function DashboardPage() {
       <div className="space-y-6">
         {/* Header & simulated clock controls */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
               Collections Dashboard
             </h1>
-            <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted-foreground)]">
-              <span>
-                {data.totals.invoiceCount} invoices loaded
-                {data.totals.needsReviewCount > 0
-                  ? ` · ${data.totals.needsReviewCount} flagged for review`
-                  : ""}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded bg-[var(--muted)] px-2 py-0.5 text-xs font-medium text-[var(--foreground)] tabular-nums">
-                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                {formatIstDateTime(data.settings.sim_now)} IST
-              </span>
+            <p className="text-sm text-[var(--muted-foreground)]">
+              {data.totals.invoiceCount} invoices loaded
+              {data.totals.needsReviewCount > 0
+                ? ` · ${data.totals.needsReviewCount} flagged for review`
+                : ""}
+            </p>
+            <p className="max-w-2xl text-xs text-[var(--muted-foreground)]">
+              <strong className="font-medium text-[var(--foreground)]">How it works:</strong>{" "}
+              Run agent drafts multilingual follow-ups within code-enforced rules, you approve or edit every message, and replies or payments update priorities automatically.
             </p>
           </div>
 
@@ -134,7 +136,7 @@ export default async function DashboardPage() {
             </div>
             <Link
               href="/upload"
-              className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)] hover:underline"
+              className="inline-flex items-center gap-1 py-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
             >
               Import more via CSV
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -146,10 +148,8 @@ export default async function DashboardPage() {
               title="No invoices found"
               description="Upload a CSV file or run npm run db:seed to populate the 12 fictional demo invoices."
               action={
-                <Link href="/upload">
-                  <Button variant="outline" size="sm">
-                    Upload CSV
-                  </Button>
+                <Link href="/upload" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  Upload CSV
                 </Link>
               }
             />
@@ -229,9 +229,9 @@ export default async function DashboardPage() {
                               {item.allowedActions.map((act) => (
                                 <span
                                   key={act}
-                                  className="rounded border border-[var(--border)] bg-[var(--muted)]/60 px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground)]"
+                                  className="rounded border border-[var(--border)] bg-[var(--muted)]/60 px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)] whitespace-nowrap"
                                 >
-                                  {act}
+                                  {formatActionLabel(act)}
                                 </span>
                               ))}
                             </div>
@@ -239,7 +239,7 @@ export default async function DashboardPage() {
                           <td className="px-4 py-3 text-right">
                             <Link
                               href={`/cases/${item.id}`}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline whitespace-nowrap"
+                              className="inline-flex items-center gap-1 py-1.5 text-xs font-medium text-[var(--primary)] hover:underline whitespace-nowrap"
                             >
                               Open
                               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

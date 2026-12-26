@@ -24,7 +24,7 @@ export function EmptyState({
           {icon ?? <Inbox className="h-5 w-5" aria-hidden="true" />}
         </div>
         <div className="max-w-md space-y-1">
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">{title}</h3>
+          <h2 className="text-sm font-semibold text-[var(--foreground)]">{title}</h2>
           <p className="text-sm text-[var(--muted-foreground)]">{description}</p>
         </div>
         {action ? <div className="pt-1">{action}</div> : null}

@@ -437,7 +437,7 @@ export async function runAgentLoop(options?: {
 export interface ApprovalActionResult {
   messageId: string;
   invoiceId: string;
-  status: "SENT" | "REJECTED";
+  status: "SENT" | "REJECTED" | "ESCALATED_TASK";
   newInvoiceStatus: InvoiceStatus | null;
 }
 
@@ -517,7 +517,7 @@ export async function approveDraft(
       }
 
       await client.query("COMMIT");
-      return { messageId, invoiceId, status: "SENT", newInvoiceStatus };
+      return { messageId, invoiceId, status: "ESCALATED_TASK", newInvoiceStatus };
     }
 
     if (!isWithinSendWindow(simNow, sendFrom, sendTo)) {

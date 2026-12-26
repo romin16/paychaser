@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/controls";
+import { formatIntentLabel } from "@/lib/format";
 
 interface ReplyApiResponse {
   intent: string;
@@ -111,7 +112,7 @@ export function ClientReplyForm({ invoiceId }: { invoiceId: string }) {
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <div className="space-y-0.5">
             <p className="font-semibold">
-              Parsed as <span className="font-mono">{result.intent}</span> (
+              Read as {formatIntentLabel(result.intent)} (
               {Math.round(result.confidence * 100)}% via {result.provider})
               {result.promisedDate ? ` · Promise date: ${result.promisedDate}` : ""}
               {result.newStatus ? ` · Status → ${result.newStatus}` : ""}

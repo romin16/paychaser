@@ -17,7 +17,7 @@ import {
 import { EmptyState } from "@/components/state-views";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -26,7 +26,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/controls";
-import { LANGUAGE_LABELS, formatIstDate, formatIstDateTime, formatPaise } from "@/lib/format";
+import {
+  LANGUAGE_LABELS,
+  formatActionLabel,
+  formatIstDate,
+  formatIstDateTime,
+  formatPaise,
+} from "@/lib/format";
 import type { ApprovalDraftItem } from "@/lib/queries";
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -42,6 +48,7 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
     Object.fromEntries(drafts.map((d) => [d.messageId, d.body]))
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyDecision, setBusyDecision] = useState<"approve" | "reject" | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -54,6 +61,7 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
     isEscalationTask: boolean
   ) {
     setBusyId(messageId);
+    setBusyDecision(decision);
     setError(null);
     setNotice(null);
 
@@ -88,6 +96,7 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
       setError(err instanceof Error ? err.message : "Network error.");
     } finally {
       setBusyId(null);
+      setBusyDecision(null);
     }
   }
 
@@ -157,10 +166,8 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
           title="No pending approvals"
           description="Only one pending draft or task is allowed per invoice. Press Run agent on the Dashboard to generate recommendations for eligible overdue invoices."
           action={
-            <Link href="/">
-              <Button variant="outline" size="sm">
-                Back to Dashboard
-              </Button>
+            <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              Back to Dashboard
             </Link>
           }
         />
@@ -190,8 +197,8 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
                             Internal task · No client message
                           </Badge>
                         ) : draft.action ? (
-                          <Badge className="border-teal-200 bg-teal-50 font-mono text-[11px] text-teal-900">
-                            {draft.action}
+                          <Badge className="border-teal-200 bg-teal-50 text-[11px] font-medium text-teal-900">
+                            {formatActionLabel(draft.action)}
                           </Badge>
                         ) : null}
                       </div>
@@ -310,9 +317,12 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
                               draft.allowedActions.map((act) => (
                                 <span
                                   key={act}
-                                  className="rounded border border-[var(--border)] bg-[var(--card)] px-1.5 py-0.5 font-mono text-[10px]"
+                                  className="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[11px]"
                                 >
-                                  {act}
+                                  {formatActionLabel(act)}{" "}
+                                  <code className="font-mono text-[10px] text-[var(--muted-foreground)]">
+                                    ({act})
+                                  </code>
                                 </span>
                               ))
                             ) : (
@@ -344,8 +354,18 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
                         handleSingle(draft.messageId, "reject", draft.body, isEscalationTask)
                       }
                     >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      {isEscalationTask ? "Dismiss task" : "Reject"}
+                      {busyId === draft.messageId && busyDecision === "reject" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {busyId === draft.messageId && busyDecision === "reject"
+                        ? isEscalationTask
+                          ? "Dismissing..."
+                          : "Rejecting..."
+                        : isEscalationTask
+                          ? "Dismiss task"
+                          : "Reject"}
                     </Button>
                     <Button
                       size="sm"
@@ -354,16 +374,18 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
                         handleSingle(draft.messageId, "approve", draft.body, isEscalationTask)
                       }
                     >
-                      {busyId === draft.messageId ? (
+                      {busyId === draft.messageId && busyDecision === "approve" ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                       ) : (
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      {isEscalationTask
-                        ? "Approve escalation"
-                        : isEdited
-                          ? "Save & Approve"
-                          : "Approve"}
+                      {busyId === draft.messageId && busyDecision === "approve"
+                        ? "Approving..."
+                        : isEscalationTask
+                          ? "Approve escalation"
+                          : isEdited
+                            ? "Save & Approve"
+                            : "Approve"}
                     </Button>
                   </div>
                 </CardContent>

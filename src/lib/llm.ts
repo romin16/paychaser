@@ -577,7 +577,7 @@ async function runWithProviderFallback<T>(params: {
           messages.push({ role: "assistant", content: rawText });
           messages.push({
             role: "user",
-            content: `Your previous JSON failed validation: ${checked.error}. Fix this error and return valid JSON only.`,
+            content: `Your previous JSON failed validation: ${checked.error}. Use the exact literal tokens {amount}, {due_date}, and {pay_link} instead of any real rupee amount, calendar date, or URL. Fix this error and return valid JSON only.`,
           });
         }
       } catch (err) {
@@ -633,9 +633,9 @@ function formatDecisionUserPrompt(context: SanitizedDecisionContext): string {
     `Client Name (use verbatim in greeting): ${context.client_name}`,
     `Language: ${context.language}`,
     `Invoice Status: ${context.invoice_status}`,
-    `Invoice Amount (INR): ${context.amount_rupees}`,
-    `Outstanding Amount (INR): ${context.outstanding_rupees}`,
-    `Due Date (already passed): ${context.due_date}`,
+    `Invoice Amount (INR): ${context.amount_rupees} (do NOT write this number in message_template; use {amount})`,
+    `Outstanding Amount (INR): ${context.outstanding_rupees} (do NOT write this number in message_template; use {amount})`,
+    `Due Date (already passed): ${context.due_date} (do NOT write this date in message_template; use {due_date})`,
     `Days Overdue: ${context.days_overdue}`,
     `Broken Promises: ${context.broken_promises}`,
     `Past Invoices: ${context.past_invoices} (Late: ${context.past_late})`,

@@ -13,7 +13,7 @@ import { ClientReplyForm } from "@/components/client-reply-form";
 import { EmptyState, ErrorState } from "@/components/state-views";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -24,9 +24,13 @@ import {
 import {
   LANGUAGE_LABELS,
   buildPayLink,
+  formatActionLabel,
+  formatActorLabel,
+  formatEventTypeLabel,
   formatIstDate,
   formatIstDateTime,
   formatPaise,
+  formatStatusLabel,
 } from "@/lib/format";
 import { getCaseData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -54,7 +58,7 @@ export default async function CaseDetailPage({
         <div className="space-y-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            className="inline-flex items-center gap-1.5 py-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Dashboard
@@ -71,7 +75,7 @@ export default async function CaseDetailPage({
         <div className="space-y-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            className="inline-flex items-center gap-1.5 py-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Dashboard
@@ -80,10 +84,8 @@ export default async function CaseDetailPage({
             title="Case not found"
             description={`No invoice matched ID "${id}". Check the priority queue on the dashboard.`}
             action={
-              <Link href="/">
-                <Button variant="outline" size="sm">
-                  Go to Dashboard
-                </Button>
+              <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                Go to Dashboard
               </Link>
             }
           />
@@ -103,7 +105,7 @@ export default async function CaseDetailPage({
         <div className="space-y-3">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            className="inline-flex items-center gap-1.5 py-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Dashboard
@@ -145,7 +147,7 @@ export default async function CaseDetailPage({
               ) : null}
             </div>
 
-            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-right">
+            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-left sm:text-right">
               <p className="text-[11px] text-[var(--muted-foreground)]">Outstanding</p>
               <p className="text-lg font-semibold tabular-nums">
                 {formatPaise(data.invoice.outstandingPaise)}
@@ -204,7 +206,7 @@ export default async function CaseDetailPage({
                             {msg.action ? (
                               <>
                                 <span>·</span>
-                                <span className="font-mono">{msg.action}</span>
+                                <span>{formatActionLabel(msg.action)}</span>
                               </>
                             ) : null}
                             {msg.needsReview ? (
@@ -286,7 +288,7 @@ export default async function CaseDetailPage({
                   Decision trail
                 </CardTitle>
                 <CardDescription>
-                  Allowed actions computed deterministically from sim_now.
+                  Allowed actions computed automatically from the simulated clock.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
@@ -296,9 +298,9 @@ export default async function CaseDetailPage({
                     {data.allowed.actions.map((action) => (
                       <span
                         key={action}
-                        className="rounded border border-teal-200 bg-teal-50 px-2 py-0.5 font-mono text-[11px] text-teal-900"
+                        className="rounded border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-900"
                       >
-                        {action}
+                        {formatActionLabel(action)}
                       </span>
                     ))}
                   </div>
@@ -320,7 +322,7 @@ export default async function CaseDetailPage({
                     <p className="font-medium text-[var(--foreground)]">Past agent reasons</p>
                     {decisionMessages.map((msg) => (
                       <div key={msg.id} className="rounded-md bg-[var(--muted)]/60 p-2">
-                        <span className="font-mono font-medium">{msg.action}</span>
+                        <span className="font-medium">{formatActionLabel(msg.action)}</span>
                         {msg.reason ? (
                           <p className="mt-0.5 text-[var(--muted-foreground)]">{msg.reason}</p>
                         ) : null}
@@ -406,18 +408,32 @@ export default async function CaseDetailPage({
                     key={ev.id}
                     className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--foreground)]">
-                          {ev.type}
+                        <span className="text-xs font-semibold text-[var(--foreground)]">
+                          {formatEventTypeLabel(ev.type)}
                         </span>
                         <Badge className="border-[var(--border)] bg-[var(--muted)] px-2 py-0 text-[10px] text-[var(--foreground)]">
-                          {ev.actor}
+                          {formatActorLabel(ev.actor)}
                         </Badge>
                       </div>
-                      <p className="font-mono text-xs text-[var(--muted-foreground)] break-all">
-                        {JSON.stringify(ev.detail)}
-                      </p>
+                      {ev.detail.reason || ev.detail.summary || ev.detail.from ? (
+                        <p className="text-xs text-[var(--muted-foreground)]">
+                          {ev.detail.from && ev.detail.to
+                            ? `${formatStatusLabel(String(ev.detail.from))} → ${formatStatusLabel(String(ev.detail.to))}`
+                            : null}
+                          {ev.detail.summary ? `${ev.detail.from ? " · " : ""}${String(ev.detail.summary)}` : null}
+                          {ev.detail.reason ? `${ev.detail.from || ev.detail.summary ? " · " : ""}${String(ev.detail.reason)}` : null}
+                        </p>
+                      ) : null}
+                      <details className="text-[11px] text-[var(--muted-foreground)]">
+                        <summary className="cursor-pointer hover:text-[var(--foreground)]">
+                          Technical details
+                        </summary>
+                        <pre className="mt-1 max-w-full overflow-x-auto rounded bg-[var(--muted)]/70 p-2 font-mono text-[10px]">
+                          {JSON.stringify(ev.detail, null, 2)}
+                        </pre>
+                      </details>
                     </div>
                     <span className="shrink-0 text-xs text-[var(--muted-foreground)] tabular-nums">
                       {formatIstDateTime(ev.createdAt)} IST

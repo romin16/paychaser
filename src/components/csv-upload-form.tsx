@@ -86,7 +86,7 @@ export function CsvUploadForm() {
             CSV import
           </CardTitle>
           <CardDescription>
-            Every row is validated with Zod before inserting into Postgres as integer paise.
+            Each row is checked automatically; invalid or duplicate entries are listed below without blocking valid rows.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

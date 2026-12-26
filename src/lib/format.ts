@@ -54,6 +54,84 @@ export const LANGUAGE_LABELS = {
   hinglish: "Hinglish",
 } as const;
 
+export const ACTION_LABELS: Record<string, string> = {
+  WAIT: "Wait",
+  REMIND_GENTLE: "Gentle reminder",
+  REMIND_FIRM: "Firm reminder",
+  OFFER_INSTALMENT: "Offer instalment",
+  ESCALATE: "Escalate to owner",
+};
+
+export function formatActionLabel(action: string | null | undefined): string {
+  if (!action) return "—";
+  return ACTION_LABELS[action] ?? action;
+}
+
+export const INTENT_LABELS: Record<string, string> = {
+  PROMISE: "Payment promise",
+  CLAIMS_PAID: "Claims already paid",
+  DISPUTE: "Dispute",
+  HARDSHIP: "Hardship",
+  OTHER: "Other / unclear",
+};
+
+export function formatIntentLabel(intent: string | null | undefined): string {
+  if (!intent) return "—";
+  return INTENT_LABELS[intent] ?? intent;
+}
+
+export const EVENT_TYPE_LABELS: Record<string, string> = {
+  DEMO_SEEDED: "Demo data loaded",
+  CSV_IMPORTED: "Imported from CSV",
+  STATUS_CHANGED: "Case status changed",
+  AGENT_DRAFT_CREATED: "Agent prepared a draft",
+  AGENT_DECIDED_WAIT: "Agent decided to wait",
+  DRAFT_APPROVED: "Draft approved and sent",
+  DRAFT_EDITED_AND_APPROVED: "Draft edited, approved, and sent",
+  DRAFT_REJECTED: "Draft rejected",
+  ESCALATION_TASK_APPROVED: "Escalation approved (no message sent)",
+  PROMISE_BROKEN: "Payment promise broken",
+  PROMISE_KEPT: "Payment promise kept",
+  PAYMENT_RECORDED: "Simulated payment recorded",
+  REPLY_NEEDS_REVIEW: "Reply flagged for review",
+  REPLY_CLAIMS_PAID: "Client claimed payment sent",
+  HARDSHIP_REPORTED: "Client reported difficulty",
+  REPLY_RECEIVED: "Client reply received",
+  REVIEW_FLAG_CLEARED: "Review flag cleared by owner",
+  CLOCK_ADVANCED: "Simulated clock advanced",
+};
+
+export function formatEventTypeLabel(type: string): string {
+  return EVENT_TYPE_LABELS[type] ?? type;
+}
+
+export const STATUS_LABELS: Record<string, string> = {
+  NEW: "New",
+  CONTACTED: "Contacted",
+  PROMISED: "Promised",
+  BROKEN_PROMISE: "Broken promise",
+  DISPUTED: "Disputed",
+  ESCALATED: "Escalated",
+  PAID: "Paid",
+};
+
+export function formatStatusLabel(status: string | null | undefined): string {
+  if (!status) return "—";
+  return STATUS_LABELS[status] ?? status;
+}
+
+export const ACTOR_LABELS: Record<string, string> = {
+  AGENT: "Agent",
+  OWNER: "Owner",
+  CLIENT: "Client",
+  SYSTEM: "System",
+};
+
+export function formatActorLabel(actor: string | null | undefined): string {
+  if (!actor) return "—";
+  return ACTOR_LABELS[actor] ?? actor;
+}
+
 export function buildPayLink(payToken: string, baseUrlOverride?: string): string {
   const rawBase =
     baseUrlOverride ??

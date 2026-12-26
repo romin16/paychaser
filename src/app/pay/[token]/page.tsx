@@ -7,7 +7,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { formatIstDate, formatIstDateTime, formatPaise } from "@/lib/format";
 import { getPaymentPageData } from "@/lib/queries";
@@ -30,7 +29,7 @@ export default async function PayTokenPage({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--background)] px-4 py-8 sm:py-14">
+    <main className="min-h-screen bg-[var(--background)] px-4 py-8 sm:py-14">
       <div className="mx-auto max-w-md space-y-6">
         {/* Explicit demo payment banner required by spec */}
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-950">
@@ -58,9 +57,9 @@ export default async function PayTokenPage({
               </div>
               {data ? <StatusBadge status={data.status} /> : null}
             </div>
-            <CardTitle className="pt-2 text-xl">
+            <h1 className="pt-2 text-xl font-semibold tracking-tight text-[var(--foreground)]">
               {data ? `${data.invoiceNumber}` : "Invoice payment (Simulated)"}
-            </CardTitle>
+            </h1>
             <CardDescription className="text-xs">
               {data
                 ? `${data.clientName} · Due ${formatIstDate(data.dueDate)}`
@@ -130,13 +129,13 @@ export default async function PayTokenPage({
         <div className="text-center">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            className="inline-flex items-center gap-1.5 py-2 text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Return to Dashboard
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -234,18 +234,18 @@ export function computeAllowedActions(
   const blockedReasons: string[] = [];
 
   if (input.status === "PAID") {
-    blockedReasons.push("Invoice is already PAID.");
+    blockedReasons.push("Invoice is already Paid.");
     return { actions, blockedReasons, daysOverdue, unansweredReminders, sentWithin48h, withinSendWindow };
   }
 
   let remindersBlocked = false;
   if (input.status === "DISPUTED") {
     remindersBlocked = true;
-    blockedReasons.push("Case is DISPUTED — no reminders allowed.");
+    blockedReasons.push("Case is Disputed — no reminders allowed.");
   }
   if (input.status === "ESCALATED") {
     remindersBlocked = true;
-    blockedReasons.push("Case is ESCALATED — no reminders allowed.");
+    blockedReasons.push("Case is Escalated — no reminders allowed.");
   }
   if (daysOverdue <= 0) {
     remindersBlocked = true;

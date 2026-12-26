@@ -12,13 +12,13 @@ export default function UploadPage() {
               Upload invoices CSV
             </h1>
             <p className="text-sm text-[var(--muted-foreground)]">
-              Validate every row with Zod before inserting invoices as integer paise.
+              Add your own overdue invoices from a spreadsheet to test the priority queue.
             </p>
           </div>
           <a
             href="/sample-invoices.csv"
             download
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] sm:h-10"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             Download sample CSV
