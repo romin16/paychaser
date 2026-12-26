@@ -514,6 +514,76 @@ export interface ApprovalDraftItem {
   createdAt: string;
 }
 
+export interface PaymentPageData {
+  invoiceNumber: string;
+  clientName: string;
+  amountPaise: number;
+  paidPaise: number;
+  outstandingPaise: number;
+  dueDate: string;
+  status: InvoiceStatus;
+  payToken: string;
+  recentPayments: Array<{
+    id: string;
+    amountPaise: number;
+    createdAt: string;
+  }>;
+}
+
+export async function getPaymentPageData(token: string): Promise<PaymentPageData | null> {
+  const cleaned = token.trim();
+  if (!cleaned) return null;
+
+  const pool = getPool();
+  const invRes = await pool.query(
+    `SELECT
+       i.id,
+       i.number,
+       i.amount_paise,
+       i.paid_paise,
+       i.due_date::text AS due_date,
+       i.status,
+       i.pay_token,
+       c.name AS client_name
+     FROM invoices i
+     JOIN clients c ON c.id = i.client_id
+     WHERE i.pay_token = $1`,
+    [cleaned]
+  );
+
+  if (invRes.rows.length === 0) return null;
+  const row = invRes.rows[0];
+  const invoiceId = String(row.id);
+
+  const paymentsRes = await pool.query(
+    `SELECT id, amount_paise, created_at
+     FROM payments
+     WHERE invoice_id = $1
+     ORDER BY created_at DESC
+     LIMIT 5`,
+    [invoiceId]
+  );
+
+  const amountPaise = Number(row.amount_paise);
+  const paidPaise = Number(row.paid_paise);
+
+  return {
+    invoiceNumber: String(row.number),
+    clientName: String(row.client_name),
+    amountPaise,
+    paidPaise,
+    outstandingPaise: Math.max(0, amountPaise - paidPaise),
+    dueDate: String(row.due_date),
+    status: String(row.status) as InvoiceStatus,
+    payToken: String(row.pay_token),
+    recentPayments: paymentsRes.rows.map((p) => ({
+      id: String(p.id),
+      amountPaise: Number(p.amount_paise),
+      createdAt: toIso(p.created_at),
+    })),
+  };
+}
+
 export interface ApprovalsPageData {
   settings: SettingsRecord;
   drafts: ApprovalDraftItem[];

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, ShieldAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowLeft, ShieldAlert } from "lucide-react";
+import { PayForm } from "@/components/pay-form";
+import { StatusBadge } from "@/components/status-badge";
 import {
   Card,
   CardContent,
@@ -8,8 +9,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/controls";
-import { formatPaise } from "@/lib/format";
+import { formatIstDate, formatIstDateTime, formatPaise } from "@/lib/format";
+import { getPaymentPageData } from "@/lib/queries";
+
+export const dynamic = "force-dynamic";
 
 export default async function PayTokenPage({
   params,
@@ -17,6 +20,14 @@ export default async function PayTokenPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
+
+  let data = null;
+  let loadError: string | null = null;
+  try {
+    data = await getPaymentPageData(token);
+  } catch (err) {
+    loadError = err instanceof Error ? err.message : "Could not load payment details.";
+  }
 
   return (
     <div className="min-h-screen bg-[var(--background)] px-4 py-8 sm:py-14">
@@ -36,56 +47,83 @@ export default async function PayTokenPage({
 
         <Card>
           <CardHeader className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--primary)] text-xs font-bold text-white">
-                P
-              </span>
-              <span className="text-sm font-semibold text-[var(--foreground)]">
-                PayChaser Demo Pay
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--primary)] text-xs font-bold text-white">
+                  P
+                </span>
+                <span className="text-sm font-semibold text-[var(--foreground)]">
+                  PayChaser Demo Pay
+                </span>
+              </div>
+              {data ? <StatusBadge status={data.status} /> : null}
             </div>
-            <CardTitle className="pt-2 text-xl">Invoice payment (Simulated)</CardTitle>
-            <CardDescription className="break-all font-mono text-xs">
-              Payment token: {token}
+            <CardTitle className="pt-2 text-xl">
+              {data ? `${data.invoiceNumber}` : "Invoice payment (Simulated)"}
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {data
+                ? `${data.clientName} · Due ${formatIstDate(data.dueDate)}`
+                : "Demo payment link"}
             </CardDescription>
           </CardHeader>
 
           <CardContent className="space-y-5">
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/50 p-4">
-              <p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
-                Amount due
+            {loadError ? (
+              <p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+                {loadError}
               </p>
-              <p className="mt-1 text-3xl font-semibold tabular-nums text-[var(--foreground)]">
-                {formatPaise(0)}
+            ) : !data ? (
+              <p className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/50 p-4 text-center text-sm text-[var(--muted-foreground)]">
+                This demo payment link was not found. It may have been reset.
               </p>
-              <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                Empty Phase 1 screen — live invoice lookup connects in Phase 4.
-              </p>
-            </div>
+            ) : (
+              <>
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/50 p-4">
+                  <div className="flex items-end justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                        Amount due
+                      </p>
+                      <p className="mt-1 text-3xl font-semibold tabular-nums text-[var(--foreground)]">
+                        {formatPaise(data.outstandingPaise)}
+                      </p>
+                    </div>
+                    <div className="text-right text-xs text-[var(--muted-foreground)] tabular-nums">
+                      <p>Total: {formatPaise(data.amountPaise)}</p>
+                      <p>Paid: {formatPaise(data.paidPaise)}</p>
+                    </div>
+                  </div>
+                </div>
 
-            <div className="space-y-2">
-              <label
-                htmlFor="demo-amount"
-                className="text-xs font-medium text-[var(--foreground)]"
-              >
-                Payment amount (INR, simulated)
-              </label>
-              <Input
-                id="demo-amount"
-                type="number"
-                disabled
-                placeholder="Will prefill remaining balance in Phase 4"
-              />
-            </div>
+                <PayForm
+                  payToken={data.payToken}
+                  outstandingPaise={data.outstandingPaise}
+                  isPaid={data.status === "PAID" || data.outstandingPaise === 0}
+                />
 
-            <Button className="w-full" size="lg" disabled title="Simulated payment handler connects in Phase 4">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              Simulate payment
-            </Button>
-
-            <p className="text-center text-xs text-[var(--muted-foreground)]">
-              Duplicate requests with the same idempotency key will count only once.
-            </p>
+                {data.recentPayments.length > 0 ? (
+                  <div className="space-y-2 border-t border-[var(--border)] pt-4 text-xs">
+                    <p className="font-semibold text-[var(--foreground)]">
+                      Recorded demo payments
+                    </p>
+                    {data.recentPayments.map((pay) => (
+                      <div
+                        key={pay.id}
+                        className="flex items-center justify-between text-[var(--muted-foreground)]"
+                      >
+                        <span className="font-medium text-emerald-800 tabular-nums">
+                          {formatPaise(pay.amountPaise)}
+                        </span>
+                        <span className="tabular-nums">
+                          {formatIstDateTime(pay.createdAt)} IST
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            )}
           </CardContent>
         </Card>
 

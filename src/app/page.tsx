@@ -263,12 +263,25 @@ export default async function DashboardPage() {
                             <p className="font-medium text-[var(--foreground)]">
                               {item.clientName}
                             </p>
-                            <p className="font-mono text-xs text-[var(--muted-foreground)]">
-                              {item.number} · {LANGUAGE_LABELS[item.language]}
-                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--muted-foreground)]">
+                              <span>{item.number}</span>
+                              <span>·</span>
+                              <span>{LANGUAGE_LABELS[item.language]}</span>
+                              {item.needsReview ? (
+                                <Badge className="border-rose-300 bg-rose-50 px-1.5 py-0 font-sans text-[10px] text-rose-900">
+                                  Needs review
+                                </Badge>
+                              ) : null}
+                            </div>
                           </div>
                           <StatusBadge status={item.status} />
                         </div>
+
+                        {item.openPromiseDate ? (
+                          <p className="text-[11px] text-amber-800">
+                            Open promise: {formatIstDate(item.openPromiseDate)}
+                          </p>
+                        ) : null}
 
                         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs">
                           <span className="font-semibold tabular-nums text-[var(--foreground)]">

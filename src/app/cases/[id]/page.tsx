@@ -3,12 +3,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   CalendarClock,
-  ExternalLink,
   MessageSquare,
   Shield,
   TrendingUp,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { ClearReviewButton, PaymentLinkCard } from "@/components/case-controls";
 import { ClientReplyForm } from "@/components/client-reply-form";
 import { EmptyState, ErrorState } from "@/components/state-views";
 import { StatusBadge } from "@/components/status-badge";
@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/card";
 import {
   LANGUAGE_LABELS,
+  buildPayLink,
   formatIstDate,
   formatIstDateTime,
   formatPaise,
@@ -133,28 +134,29 @@ export default async function CaseDetailPage({
                   History: {data.client.pastLate}/{data.client.pastInvoices} late
                 </span>
               </p>
-              {data.invoice.needsReviewReason ? (
-                <p className="text-xs font-medium text-rose-800">
-                  Flag: {data.invoice.needsReviewReason}
-                </p>
+              {data.invoice.needsReview ? (
+                <div className="mt-2 flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-950">
+                  <span>
+                    <strong>Flagged for review:</strong>{" "}
+                    {data.invoice.needsReviewReason || "Please inspect this case before taking action."}
+                  </span>
+                  <ClearReviewButton invoiceId={data.invoice.id} />
+                </div>
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-right">
-                <p className="text-[11px] text-[var(--muted-foreground)]">Outstanding</p>
-                <p className="text-base font-semibold tabular-nums">
-                  {formatPaise(data.invoice.outstandingPaise)}
-                </p>
-              </div>
-              <Link href={`/pay/${data.invoice.payToken}`}>
-                <Button variant="outline" size="sm">
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  Demo pay link
-                </Button>
-              </Link>
+            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-right">
+              <p className="text-[11px] text-[var(--muted-foreground)]">Outstanding</p>
+              <p className="text-lg font-semibold tabular-nums">
+                {formatPaise(data.invoice.outstandingPaise)}
+              </p>
             </div>
           </div>
+
+          <PaymentLinkCard
+            fullPayUrl={buildPayLink(data.invoice.payToken)}
+            payPath={`/pay/${data.invoice.payToken}`}
+          />
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
