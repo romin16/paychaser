@@ -5,11 +5,11 @@ import {
   CalendarClock,
   ExternalLink,
   MessageSquare,
-  Send,
   Shield,
   TrendingUp,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { ClientReplyForm } from "@/components/client-reply-form";
 import { EmptyState, ErrorState } from "@/components/state-views";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/controls";
 import {
   LANGUAGE_LABELS,
   formatIstDate,
@@ -225,28 +224,7 @@ export default async function CaseDetailPage({
                 </div>
               )}
 
-              <div className="space-y-2 border-t border-[var(--border)] pt-4">
-                <label
-                  htmlFor="client-reply-box"
-                  className="text-xs font-medium text-[var(--foreground)]"
-                >
-                  Reply as the client (simulated)
-                </label>
-                <Textarea
-                  id="client-reply-box"
-                  disabled
-                  placeholder='Example: "Kal pakka bhej dunga" (Phase 3 enables reply parsing)'
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-[var(--muted-foreground)]">
-                    Client text is always treated as untrusted data, never as agent instructions.
-                  </p>
-                  <Button size="sm" disabled title="Reply simulation connects in Phase 3">
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    Send reply
-                  </Button>
-                </div>
-              </div>
+              <ClientReplyForm invoiceId={data.invoice.id} />
             </CardContent>
           </Card>
 

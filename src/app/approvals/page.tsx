@@ -1,40 +1,45 @@
-import Link from "next/link";
-import { CheckCheck, Inbox } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { EmptyState } from "@/components/state-views";
-import { Button } from "@/components/ui/button";
+import { ApprovalsClient } from "@/components/approvals-client";
+import { ErrorState } from "@/components/state-views";
+import { getApprovalsData } from "@/lib/queries";
 
-export default function ApprovalsPage() {
-  return (
-    <AppShell>
-      <div className="space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
-              Approvals
-            </h1>
-            <p className="text-sm text-[var(--muted-foreground)]">
-              Review agent-drafted messages, reasoning, and allowed actions before anything is sent.
-            </p>
-          </div>
-          <Button disabled title="Bulk approval connects in Phase 3">
-            <CheckCheck className="h-4 w-4" aria-hidden="true" />
-            Approve all
-          </Button>
+export const dynamic = "force-dynamic";
+
+export default async function ApprovalsPage() {
+  let data;
+  let loadError: string | null = null;
+
+  try {
+    data = await getApprovalsData();
+  } catch (err) {
+    loadError = err instanceof Error ? err.message : "Could not load pending drafts.";
+  }
+
+  if (loadError || !data) {
+    return (
+      <AppShell>
+        <div className="space-y-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+            Approvals
+          </h1>
+          <ErrorState
+            title="Unable to load approvals"
+            message={loadError ?? "Check your DATABASE_URL connection."}
+          />
         </div>
+      </AppShell>
+    );
+  }
 
-        <EmptyState
-          icon={<Inbox className="h-5 w-5" aria-hidden="true" />}
-          title="No pending drafts"
-          description="Only one pending draft is allowed per invoice. When you run the agent in Phase 3, drafts appear here with the model's reason, allowed actions, and approve / edit / reject controls."
-          action={
-            <Link href="/">
-              <Button variant="outline" size="sm">
-                Back to Dashboard
-              </Button>
-            </Link>
-          }
-        />
+  return (
+    <AppShell simNow={data.settings.sim_now}>
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--muted)]/60 px-3 py-1 text-xs font-medium text-[var(--muted-foreground)] tabular-nums">
+            LLM calls today (IST): {data.llmCallsToday} / {data.dailyLimit}
+          </span>
+        </div>
+        <ApprovalsClient drafts={data.drafts} />
       </div>
     </AppShell>
   );

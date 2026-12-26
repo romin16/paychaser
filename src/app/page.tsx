@@ -3,11 +3,9 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
-  FastForward,
-  Play,
-  RotateCcw,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { DashboardActions } from "@/components/dashboard-actions";
 import { EmptyState, ErrorState } from "@/components/state-views";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -100,20 +98,7 @@ export default async function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button disabled title="Agent loop connects in Phase 3">
-              <Play className="h-4 w-4" aria-hidden="true" />
-              Run agent
-            </Button>
-            <Button variant="outline" disabled title="Simulated clock connects in Phase 4">
-              <FastForward className="h-4 w-4" aria-hidden="true" />
-              Skip 3 days
-            </Button>
-            <Button variant="outline" disabled title="Demo reset connects in Phase 4">
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Reset demo
-            </Button>
-          </div>
+          <DashboardActions />
         </div>
 
         {/* Totals */}

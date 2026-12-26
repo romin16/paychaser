@@ -487,3 +487,120 @@ export async function getCaseData(id: string): Promise<CaseDetailData | null> {
     events,
   };
 }
+
+export interface ApprovalDraftItem {
+  messageId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  clientName: string;
+  language: ClientLanguage;
+  invoiceStatus: InvoiceStatus;
+  outstandingPaise: number;
+  dueDate: string;
+  body: string;
+  action: AgentAction | null;
+  reason: string | null;
+  provider: string | null;
+  fallbackReason: string | null;
+  allowedActions: AgentAction[];
+  contextSeen: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ApprovalsPageData {
+  settings: SettingsRecord;
+  drafts: ApprovalDraftItem[];
+  llmCallsToday: number;
+  dailyLimit: number;
+}
+
+export async function getApprovalsData(): Promise<ApprovalsPageData> {
+  const pool = getPool();
+  const settings = await fetchSettings();
+
+  const [draftsRes, eventsRes, llmRes] = await Promise.all([
+    pool.query(`
+      SELECT
+        m.id AS message_id,
+        m.invoice_id,
+        m.body,
+        m.action,
+        m.reason,
+        m.created_at,
+        i.number AS invoice_number,
+        i.amount_paise,
+        i.paid_paise,
+        i.due_date::text AS due_date,
+        i.status AS invoice_status,
+        c.name AS client_name,
+        c.language
+      FROM messages m
+      JOIN invoices i ON i.id = m.invoice_id
+      JOIN clients c ON c.id = i.client_id
+      WHERE m.status = 'DRAFT'
+      ORDER BY i.priority DESC, m.created_at ASC
+    `),
+    pool.query(`
+      SELECT detail, created_at
+      FROM events
+      WHERE type = 'AGENT_DRAFT_CREATED'
+      ORDER BY created_at DESC
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS count
+      FROM llm_calls
+      WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+    `),
+  ]);
+
+  const auditByMessageId = new Map<string, Record<string, unknown>>();
+  for (const row of eventsRes.rows) {
+    const detail = (row.detail ?? {}) as Record<string, unknown>;
+    const msgId = detail.message_id ? String(detail.message_id) : null;
+    if (msgId && !auditByMessageId.has(msgId)) {
+      auditByMessageId.set(msgId, detail);
+    }
+  }
+
+  const drafts: ApprovalDraftItem[] = draftsRes.rows.map((row) => {
+    const messageId = String(row.message_id);
+    const audit = auditByMessageId.get(messageId) ?? null;
+    const allowedActions = Array.isArray(audit?.allowed_actions)
+      ? (audit.allowed_actions as AgentAction[])
+      : [];
+    const contextSeen =
+      audit?.context_seen && typeof audit.context_seen === "object"
+        ? (audit.context_seen as Record<string, unknown>)
+        : null;
+
+    return {
+      messageId,
+      invoiceId: String(row.invoice_id),
+      invoiceNumber: String(row.invoice_number),
+      clientName: String(row.client_name),
+      language: String(row.language) as ClientLanguage,
+      invoiceStatus: String(row.invoice_status) as InvoiceStatus,
+      outstandingPaise: Math.max(0, Number(row.amount_paise) - Number(row.paid_paise)),
+      dueDate: String(row.due_date),
+      body: String(row.body),
+      action: row.action ? (String(row.action) as AgentAction) : null,
+      reason: row.reason ? String(row.reason) : null,
+      provider: audit?.provider ? String(audit.provider) : null,
+      fallbackReason: audit?.fallback_reason ? String(audit.fallback_reason) : null,
+      allowedActions,
+      contextSeen,
+      createdAt: toIso(row.created_at),
+    };
+  });
+
+  const rawLimit = process.env.LLM_DAILY_CALL_LIMIT;
+  const dailyLimit =
+    rawLimit && Number.isFinite(Number(rawLimit)) ? Math.floor(Number(rawLimit)) : 50;
+
+  return {
+    settings,
+    drafts,
+    llmCallsToday: Number(llmRes.rows[0]?.count ?? 0),
+    dailyLimit,
+  };
+}
