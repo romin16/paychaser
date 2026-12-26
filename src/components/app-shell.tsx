@@ -25,7 +25,13 @@ const NAV_ITEMS = [
   },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  simNow = SEED_SETTINGS.sim_now,
+}: {
+  children: React.ReactNode;
+  simNow?: string;
+}) {
   const pathname = usePathname();
 
   return (
@@ -84,7 +90,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Clock className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
             <span className="hidden sm:inline">Simulated:</span>
-            <span>{formatIstDateTime(SEED_SETTINGS.sim_now)} IST</span>
+            <span>{formatIstDateTime(simNow)} IST</span>
           </div>
         </div>
 

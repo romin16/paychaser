@@ -1,4 +1,26 @@
 import { z } from "zod";
+import {
+  AGENT_ACTIONS,
+  REPLY_INTENTS,
+  agentActionSchema,
+  agentDecisionOutputSchema,
+  replyIntentSchema,
+  replyParseOutputSchema,
+  type AgentAction,
+  type AgentDecisionOutput,
+  type ReplyIntent,
+  type ReplyParseOutput,
+} from "./llm-guardrails";
+
+export {
+  AGENT_ACTIONS,
+  REPLY_INTENTS,
+  agentActionSchema,
+  agentDecisionOutputSchema,
+  replyIntentSchema,
+  replyParseOutputSchema,
+};
+export type { AgentAction, AgentDecisionOutput, ReplyIntent, ReplyParseOutput };
 
 export const CLIENT_LANGUAGES = ["en", "hi", "mr", "hinglish"] as const;
 export const clientLanguageSchema = z.enum(CLIENT_LANGUAGES);
@@ -29,42 +51,6 @@ export type PromiseState = z.infer<typeof promiseStateSchema>;
 
 export const EVENT_ACTORS = ["AGENT", "OWNER", "CLIENT", "SYSTEM"] as const;
 export type EventActor = (typeof EVENT_ACTORS)[number];
-
-export const AGENT_ACTIONS = [
-  "WAIT",
-  "REMIND_GENTLE",
-  "REMIND_FIRM",
-  "OFFER_INSTALMENT",
-  "ESCALATE",
-] as const;
-export const agentActionSchema = z.enum(AGENT_ACTIONS);
-export type AgentAction = z.infer<typeof agentActionSchema>;
-
-export const REPLY_INTENTS = [
-  "PROMISE",
-  "CLAIMS_PAID",
-  "DISPUTE",
-  "HARDSHIP",
-  "OTHER",
-] as const;
-export const replyIntentSchema = z.enum(REPLY_INTENTS);
-export type ReplyIntent = z.infer<typeof replyIntentSchema>;
-
-export const agentDecisionOutputSchema = z.object({
-  action: agentActionSchema,
-  reason: z.string().min(1).max(400),
-  message_template: z.string().max(1200),
-});
-export type AgentDecisionOutput = z.infer<typeof agentDecisionOutputSchema>;
-
-export const replyParseOutputSchema = z.object({
-  intent: replyIntentSchema,
-  promised_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
-  promised_amount: z.number().int().positive().nullable(),
-  confidence: z.number().min(0).max(1),
-  summary: z.string().min(1).max(400),
-});
-export type ReplyParseOutput = z.infer<typeof replyParseOutputSchema>;
 
 export interface ClientRecord {
   id: string;

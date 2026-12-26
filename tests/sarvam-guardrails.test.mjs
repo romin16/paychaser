@@ -5,7 +5,7 @@ import {
   REPLY_SYSTEM_PROMPT,
   checkReplyExpectation,
   validateTemplateSafety,
-} from "../scripts/test-sarvam.mjs";
+} from "../src/lib/llm-guardrails.ts";
 
 test("template safety accepts valid template with exact allowed placeholders", () => {
   const result = validateTemplateSafety(
