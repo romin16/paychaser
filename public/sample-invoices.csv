@@ -1,0 +1,5 @@
+client_name,phone,language,invoice_number,amount_rupees,due_date,past_invoices,past_late
+Aarav Design Studio,+91 90000 00001,en,INV-2026-201,45000,2026-12-29,6,1
+Meera Digital Media,+91 90000 00002,hinglish,INV-2026-202,62000,2026-12-16,8,3
+Kulkarni Agro Supplies,+91 90000 00003,mr,INV-2026-203,28500,2026-12-20,5,1
+Sharma Print Works,+91 90000 00004,hi,INV-2026-204,36000,2026-12-12,4,2
