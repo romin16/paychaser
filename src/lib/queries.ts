@@ -169,7 +169,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       FROM promises
     `),
     pool.query(`
-      SELECT invoice_id, direction, status, created_at
+      SELECT invoice_id, direction, status, action, created_at
       FROM messages
     `),
     pool.query(`
@@ -197,7 +197,12 @@ export async function getDashboardData(): Promise<DashboardData> {
 
   const messagesByInvoice = new Map<
     string,
-    Array<{ direction: MessageDirection; status: MessageStatus; created_at: string }>
+    Array<{
+      direction: MessageDirection;
+      status: MessageStatus;
+      action: AgentAction | null;
+      created_at: string;
+    }>
   >();
   for (const row of messagesRes.rows) {
     const id = String(row.invoice_id);
@@ -205,6 +210,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     list.push({
       direction: String(row.direction) as MessageDirection,
       status: String(row.status) as MessageStatus,
+      action: row.action ? (String(row.action) as AgentAction) : null,
       created_at: toIso(row.created_at),
     });
     messagesByInvoice.set(id, list);
@@ -446,6 +452,7 @@ export async function getCaseData(id: string): Promise<CaseDetailData | null> {
       messages: messages.map((m) => ({
         direction: m.direction,
         status: m.status,
+        action: m.action,
         created_at: m.createdAt,
       })),
       sendFrom: settings.send_from,

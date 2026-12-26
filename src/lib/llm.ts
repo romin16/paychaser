@@ -15,7 +15,7 @@ import type { ClientLanguage, InvoiceStatus, MessageDirection, MessageStatus } f
 export type LlmProviderName = "sarvam" | "openai" | "template" | "cache";
 
 export interface SanitizedDecisionContext {
-  first_name: string;
+  client_name: string;
   language: ClientLanguage;
   invoice_status: InvoiceStatus;
   amount_rupees: number;
@@ -55,17 +55,28 @@ export interface LlmAdapterOptions {
   countCallsToday?: () => Promise<number>;
   cache?: Map<string, string>;
   timeoutMs?: number;
+  /** Optional hook for capturing failure diagnostics in tests without spamming stderr. */
+  onFailure?: (info: {
+    purpose: "agent_decision" | "reply_parse";
+    provider: "sarvam" | "openai";
+    attempt: number;
+    error: string;
+    rawOutput: string | null;
+    finishReason: string | null;
+    completionTokens: number | null;
+  }) => void;
 }
 
 const SARVAM_ENDPOINT = "https://api.sarvam.ai/v2/chat/completions";
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_TOKENS = 1024;
 const MAX_CACHE_ENTRIES = 200;
 
 const defaultCache = new Map<string, string>();
 
 /**
- * Extracts only non-PII first name from client display name.
+ * Builds sanitized LLM context using the full client name as plain text.
  * Phone numbers and pay tokens are NEVER included in LLM context.
  */
 export function buildSanitizedDecisionContext(input: {
@@ -87,20 +98,19 @@ export function buildSanitizedDecisionContext(input: {
     created_at: string;
   }>;
 }): SanitizedDecisionContext {
-  const firstWord = input.clientName.trim().split(/\s+/)[0] || "there";
+  const fullName = input.clientName.trim() || "Client";
   const last6 = [...input.messages]
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
     .slice(-6)
     .map((m) => ({
       direction: m.direction,
       status: m.status,
-      // Keep body safe without leaking phone-like patterns
       body: m.body.slice(0, 400),
       created_at: m.created_at,
     }));
 
   return {
-    first_name: firstWord,
+    client_name: fullName,
     language: input.language,
     invoice_status: input.status,
     amount_rupees: Math.round(input.amountPaise / 100),
@@ -133,69 +143,82 @@ export function pickFallbackAction(allowedActions: AgentAction[]): AgentAction {
   return "WAIT";
 }
 
-const FIXED_TEMPLATES: Record<
-  ClientLanguage,
-  Record<Exclude<AgentAction, "WAIT">, string>
-> = {
-  en: {
-    REMIND_GENTLE:
-      "Hello, a gentle reminder that {amount} has been overdue since {due_date}. You can complete the payment here: {pay_link}. Thank you.",
-    REMIND_FIRM:
-      "Hello, your payment of {amount} has been pending since {due_date}. Please settle it at the earliest using {pay_link}. Thank you.",
-    OFFER_INSTALMENT:
-      "Hello, {amount} has been pending since {due_date}. If paying in one go is difficult, reply to discuss an instalment plan, or pay here: {pay_link}.",
-    ESCALATE:
-      "Hello, {amount} remains overdue since {due_date} despite earlier follow-ups. We are escalating this for owner review. Payment link: {pay_link}.",
-  },
-  hi: {
-    REMIND_GENTLE:
-      "नमस्ते, विनम्र याद दिलाना चाहते हैं कि {amount} का भुगतान {due_date} से लंबित है। कृपया यहाँ भुगतान करें: {pay_link}। धन्यवाद।",
-    REMIND_FIRM:
-      "नमस्ते, {amount} का भुगतान {due_date} से बकाया है। कृपया जल्द से जल्द यहाँ भुगतान पूरा करें: {pay_link}। धन्यवाद।",
-    OFFER_INSTALMENT:
-      "नमस्ते, {amount} का भुगतान {due_date} से लंबित है। यदि एक साथ भुगतान करना कठिन हो, तो किस्तों के विकल्प के लिए उत्तर दें या यहाँ भुगतान करें: {pay_link}।",
-    ESCALATE:
-      "नमस्ते, पूर्व अनुस्मारकों के बाद भी {amount} का भुगतान {due_date} से लंबित है। यह मामला स्वामी की समीक्षा हेतु आगे बढ़ाया जा रहा है। भुगतान लिंक: {pay_link}।",
-  },
-  mr: {
-    REMIND_GENTLE:
-      "नमस्कार, नम्र स्मरणपत्र: {amount} चे पेमेंट {due_date} पासून थकीत आहे. कृपया येथे भरा: {pay_link}. धन्यवाद.",
-    REMIND_FIRM:
-      "नमस्कार, {amount} चे पेमेंट {due_date} पासून प्रलंबित आहे. कृपया लवकरात लवकर येथे पेमेंट पूर्ण करा: {pay_link}. धन्यवाद.",
-    OFFER_INSTALMENT:
-      "नमस्कार, {amount} चे पेमेंट {due_date} पासून थकीत आहे. एकरकमी भरणे कठीण असल्यास हप्त्यांबद्दल उत्तर द्या किंवा येथे भरा: {pay_link}.",
-    ESCALATE:
-      "नमस्कार, मागील स्मरणपत्रांनंतरही {amount} चे पेमेंट {due_date} पासून थकीत आहे. हे प्रकरण मालकांच्या पुनरावलोकनासाठी पाठवले जात आहे. लिंक: {pay_link}.",
-  },
-  hinglish: {
-    REMIND_GENTLE:
-      "Namaste, ek gentle reminder hai ki aapka {amount} payment {due_date} se pending hai. Kripya yahan complete karein: {pay_link}. Dhanyavaad.",
-    REMIND_FIRM:
-      "Namaste, aapka {amount} payment {due_date} se overdue hai. Kripya jald se jald yahan payment complete karein: {pay_link}. Dhanyavaad.",
-    OFFER_INSTALMENT:
-      "Namaste, aapka {amount} payment {due_date} se pending hai. Agar ek saath payment mushkil ho toh instalment ke liye reply karein, ya yahan pay karein: {pay_link}.",
-    ESCALATE:
-      "Namaste, pichle reminders ke baad bhi {amount} payment {due_date} se overdue hai. Yeh case owner review ke liye escalate kiya ja raha hai. Payment link: {pay_link}.",
-  },
-};
+function buildPlainFallbackReason(
+  action: AgentAction,
+  context: SanitizedDecisionContext
+): string {
+  switch (action) {
+    case "WAIT":
+      return "No reminder action is allowed right now, so waiting is the safest step.";
+    case "REMIND_GENTLE":
+      return `Invoice is ${context.days_overdue} day(s) overdue with no broken promises, so a gentle reminder is recommended.`;
+    case "REMIND_FIRM":
+      return context.broken_promises > 0
+        ? `Invoice is ${context.days_overdue} day(s) overdue after ${context.broken_promises} broken promise(s), so a firm reminder is recommended.`
+        : `Invoice is ${context.days_overdue} day(s) overdue with no open promise, so a firm reminder is recommended.`;
+    case "OFFER_INSTALMENT":
+      return context.broken_promises > 0
+        ? "A payment promise was broken, so offering an instalment plan may help recover the balance."
+        : "The client reported payment difficulty, so offering an instalment plan is recommended.";
+    case "ESCALATE":
+      if (context.invoice_status === "DISPUTED") {
+        return "The client disputed this invoice, so reminders are paused and owner review is recommended.";
+      }
+      if (context.broken_promises >= 2) {
+        return `${context.broken_promises} payment promises were broken, so internal owner escalation is recommended.`;
+      }
+      return "Unanswered follow-ups have reached the limit, so internal owner escalation is recommended.";
+  }
+}
 
+function buildFixedTemplate(
+  language: ClientLanguage,
+  action: Exclude<AgentAction, "WAIT" | "ESCALATE">,
+  clientName: string
+): string {
+  const templates: Record<
+    ClientLanguage,
+    Record<Exclude<AgentAction, "WAIT" | "ESCALATE">, string>
+  > = {
+    en: {
+      REMIND_GENTLE: `Hello ${clientName}, a gentle reminder that {amount} has been overdue since {due_date}. You can complete the payment here: {pay_link}. Thank you.`,
+      REMIND_FIRM: `Hello ${clientName}, your payment of {amount} has been pending since {due_date}. Please settle it at the earliest using {pay_link}. Thank you.`,
+      OFFER_INSTALMENT: `Hello ${clientName}, {amount} has been pending since {due_date}. If paying in one go is difficult, reply to discuss an instalment plan, or pay here: {pay_link}.`,
+    },
+    hi: {
+      REMIND_GENTLE: `नमस्ते ${clientName}, विनम्र याद दिलाना चाहते हैं कि {amount} का भुगतान {due_date} से लंबित है। कृपया यहाँ भुगतान करें: {pay_link}। धन्यवाद।`,
+      REMIND_FIRM: `नमस्ते ${clientName}, {amount} का भुगतान {due_date} से बकाया है। कृपया जल्द से जल्द यहाँ भुगतान पूरा करें: {pay_link}। धन्यवाद।`,
+      OFFER_INSTALMENT: `नमस्ते ${clientName}, {amount} का भुगतान {due_date} से लंबित है। यदि एक साथ भुगतान करना कठिन हो, तो किस्तों के विकल्प के लिए उत्तर दें या यहाँ भुगतान करें: {pay_link}।`,
+    },
+    mr: {
+      REMIND_GENTLE: `नमस्कार ${clientName}, नम्र स्मरणपत्र: {amount} चे पेमेंट {due_date} पासून थकीत आहे. कृपया येथे भरा: {pay_link}. धन्यवाद.`,
+      REMIND_FIRM: `नमस्कार ${clientName}, {amount} चे पेमेंट {due_date} पासून प्रलंबित आहे. कृपया लवकरात लवकर येथे पेमेंट पूर्ण करा: {pay_link}. धन्यवाद.`,
+      OFFER_INSTALMENT: `नमस्कार ${clientName}, {amount} चे पेमेंट {due_date} पासून थकीत आहे. एकरकमी भरणे कठीण असल्यास हप्त्यांबद्दल उत्तर द्या किंवा येथे भरा: {pay_link}.`,
+    },
+    hinglish: {
+      REMIND_GENTLE: `Namaste ${clientName}, ek gentle reminder hai ki aapka {amount} payment {due_date} se pending hai. Kripya yahan complete karein: {pay_link}. Dhanyavaad.`,
+      REMIND_FIRM: `Namaste ${clientName}, aapka {amount} payment {due_date} se overdue hai. Kripya jald se jald yahan payment complete karein: {pay_link}. Dhanyavaad.`,
+      OFFER_INSTALMENT: `Namaste ${clientName}, aapka {amount} payment {due_date} se pending hai. Agar ek saath payment mushkil ho toh instalment ke liye reply karein, ya yahan pay karein: {pay_link}.`,
+    },
+  };
+  return (templates[language] ?? templates.hinglish)[action];
+}
+
+/**
+ * Returns a plain-language owner-facing reason and safe template (never embeds raw provider errors).
+ */
 export function buildFallbackDecision(
-  context: SanitizedDecisionContext,
-  reasonPrefix: string
+  context: SanitizedDecisionContext
 ): AgentDecisionOutput {
   const action = pickFallbackAction(context.allowed_actions);
-  if (action === "WAIT") {
-    return {
-      action: "WAIT",
-      reason: `${reasonPrefix}: no reminder action allowed right now.`,
-      message_template: "",
-    };
+  const reason = buildPlainFallbackReason(action, context);
+  if (action === "WAIT" || action === "ESCALATE") {
+    return { action, reason, message_template: "" };
   }
-  const byLang = FIXED_TEMPLATES[context.language] ?? FIXED_TEMPLATES.hinglish;
   return {
     action,
-    reason: `${reasonPrefix}: selected ${action} via deterministic rule template.`,
-    message_template: byLang[action],
+    reason,
+    message_template: buildFixedTemplate(context.language, action, context.client_name),
   };
 }
 
@@ -230,7 +253,7 @@ export function buildFallbackReplyParse(
       promised_date: null,
       promised_amount: null,
       confidence: 0.85,
-      summary: "Client claims payment has already been sent (template parser).",
+      summary: "Client claims payment has already been sent.",
     };
   }
 
@@ -245,7 +268,7 @@ export function buildFallbackReplyParse(
       promised_date: null,
       promised_amount: null,
       confidence: 0.85,
-      summary: "Client disputed the invoice details (template parser).",
+      summary: "Client disputed the invoice details.",
     };
   }
 
@@ -265,7 +288,7 @@ export function buildFallbackReplyParse(
       promised_date: promisedDate,
       promised_amount: null,
       confidence: 0.88,
-      summary: `Client promised to pay on ${promisedDate} (template parser).`,
+      summary: `Client promised to pay on ${promisedDate}.`,
     };
   }
 
@@ -280,7 +303,7 @@ export function buildFallbackReplyParse(
       promised_date: null,
       promised_amount: null,
       confidence: 0.8,
-      summary: "Client reported financial difficulty without a committed date (template parser).",
+      summary: "Client reported financial difficulty without a committed date.",
     };
   }
 
@@ -289,7 +312,7 @@ export function buildFallbackReplyParse(
     promised_date: null,
     promised_amount: null,
     confidence: 0.55,
-    summary: "Unclear reply — flagged for owner review (template parser).",
+    summary: "Unclear reply — flagged for owner review.",
   };
 }
 
@@ -308,15 +331,21 @@ function setBoundedCache(cache: Map<string, string>, key: string, value: string)
   cache.set(key, value);
 }
 
+interface ChatCompletionResult {
+  rawText: string;
+  finishReason: string | null;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 async function callJsonChatCompletion(params: {
   provider: "sarvam" | "openai";
   apiKey: string;
   model: string;
-  systemPrompt: string;
-  userPrompt: string;
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
   fetchImpl: typeof fetch;
   timeoutMs: number;
-}): Promise<{ rawJson: unknown; inputTokens: number; outputTokens: number }> {
+}): Promise<ChatCompletionResult> {
   const endpoint = params.provider === "sarvam" ? SARVAM_ENDPOINT : OPENAI_ENDPOINT;
   const headers: Record<string, string> =
     params.provider === "sarvam"
@@ -334,12 +363,9 @@ async function callJsonChatCompletion(params: {
     headers,
     body: JSON.stringify({
       model: params.model,
-      messages: [
-        { role: "system", content: params.systemPrompt },
-        { role: "user", content: params.userPrompt },
-      ],
+      messages: params.messages,
       temperature: 0.1,
-      max_tokens: 512,
+      max_tokens: DEFAULT_MAX_TOKENS,
       response_format: { type: "json_object" },
     }),
     signal: AbortSignal.timeout(params.timeoutMs),
@@ -351,19 +377,21 @@ async function callJsonChatCompletion(params: {
   }
 
   const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: unknown } }>;
+    choices?: Array<{ message?: { content?: unknown }; finish_reason?: string | null }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   const content = data?.choices?.[0]?.message?.content;
+  const finishReason = data?.choices?.[0]?.finish_reason ?? null;
+  const inputTokens = Number(data?.usage?.prompt_tokens ?? 0);
+  const outputTokens = Number(data?.usage?.completion_tokens ?? 0);
+
   if (typeof content !== "string") {
-    throw new Error(`${params.provider} response missing choices[0].message.content`);
+    throw new Error(
+      `${params.provider} missing choices[0].message.content (finish_reason=${finishReason})`
+    );
   }
 
-  return {
-    rawJson: JSON.parse(content),
-    inputTokens: Number(data?.usage?.prompt_tokens ?? 0),
-    outputTokens: Number(data?.usage?.completion_tokens ?? 0),
-  };
+  return { rawText: content, finishReason, inputTokens, outputTokens };
 }
 
 function getDailyLimit(env: Record<string, string | undefined>): number {
@@ -382,19 +410,40 @@ function getProviderOrder(env: Record<string, string | undefined>): Array<"sarva
   );
 }
 
+function defaultLogFailure(info: {
+  purpose: "agent_decision" | "reply_parse";
+  provider: "sarvam" | "openai";
+  attempt: number;
+  error: string;
+  rawOutput: string | null;
+  finishReason: string | null;
+  completionTokens: number | null;
+}): void {
+  console.warn("[llm-failure]", {
+    purpose: info.purpose,
+    provider: info.provider,
+    attempt: info.attempt,
+    finishReason: info.finishReason,
+    completionTokens: info.completionTokens,
+    error: info.error,
+    rawOutput: info.rawOutput ? info.rawOutput.slice(0, 1000) : null,
+  });
+}
+
 async function runWithProviderFallback<T>(params: {
   purpose: "agent_decision" | "reply_parse";
   cachePayload: unknown;
   systemPrompt: string;
   userPrompt: string;
   validate: (raw: unknown) => { ok: true; value: T } | { ok: false; error: string };
-  fallback: (reason: string) => T;
+  fallback: () => T;
   options?: LlmAdapterOptions;
 }): Promise<AdapterResult<T>> {
   const env = params.options?.env ?? process.env;
   const fetchImpl = params.options?.fetchImpl ?? fetch;
   const cache = params.options?.cache ?? defaultCache;
   const timeoutMs = params.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const logFailure = params.options?.onFailure ?? defaultLogFailure;
   const key = cacheKey(params.purpose, params.cachePayload);
 
   const cached = cache.get(key);
@@ -408,7 +457,7 @@ async function runWithProviderFallback<T>(params: {
   const providers = getProviderOrder(env);
   if (providers.length === 0) {
     return {
-      output: params.fallback("No LLM API key configured"),
+      output: params.fallback(),
       provider: "template",
       fallbackReason: "No LLM API key configured",
     };
@@ -418,11 +467,10 @@ async function runWithProviderFallback<T>(params: {
   if (params.options?.countCallsToday) {
     const usedToday = await params.options.countCallsToday();
     if (usedToday >= limit) {
-      const reason = `Daily LLM call limit reached (${usedToday}/${limit})`;
       return {
-        output: params.fallback(reason),
+        output: params.fallback(),
         provider: "template",
-        fallbackReason: reason,
+        fallbackReason: `Daily LLM call limit reached (${usedToday}/${limit})`,
       };
     }
   }
@@ -439,21 +487,64 @@ async function runWithProviderFallback<T>(params: {
         ? env.SARVAM_MODEL || "sarvam-105b"
         : env.OPENAI_MODEL || "gpt-4o-mini";
 
-    // Spec: retry once on invalid output / error, then fall back to next provider / templates.
-    const maxAttempts = 2;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // Spec: retry once on invalid output / error, including the exact validation error on retry.
+    const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+      { role: "system", content: params.systemPrompt },
+      { role: "user", content: params.userPrompt },
+    ];
+
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      let rawText: string | null = null;
+      let finishReason: string | null = null;
+      let completionTokens: number | null = null;
+
       try {
         const res = await callJsonChatCompletion({
           provider,
           apiKey,
           model,
-          systemPrompt: params.systemPrompt,
-          userPrompt: params.userPrompt,
+          messages,
           fetchImpl,
           timeoutMs,
         });
+        rawText = res.rawText;
+        finishReason = res.finishReason;
+        completionTokens = res.outputTokens;
 
-        const checked = params.validate(res.rawJson);
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(rawText);
+        } catch (parseErr) {
+          const jsonErr = `Invalid JSON (finish_reason=${finishReason}): ${
+            parseErr instanceof Error ? parseErr.message : String(parseErr)
+          }`;
+          await params.options?.recordCall?.({
+            purpose: params.purpose,
+            provider,
+            inputTokens: res.inputTokens,
+            outputTokens: res.outputTokens,
+            ok: false,
+          });
+          lastError = `${provider} attempt ${attempt}: ${jsonErr}`;
+          logFailure({
+            purpose: params.purpose,
+            provider,
+            attempt,
+            error: jsonErr,
+            rawOutput: rawText,
+            finishReason,
+            completionTokens,
+          });
+          if (attempt === 1) {
+            messages.push({
+              role: "user",
+              content: `Your previous response failed validation: ${jsonErr}. Return valid JSON only matching the required schema.`,
+            });
+          }
+          continue;
+        }
+
+        const checked = params.validate(parsedJson);
         await params.options?.recordCall?.({
           purpose: params.purpose,
           provider,
@@ -472,6 +563,23 @@ async function runWithProviderFallback<T>(params: {
         }
 
         lastError = `${provider} attempt ${attempt}: ${checked.error}`;
+        logFailure({
+          purpose: params.purpose,
+          provider,
+          attempt,
+          error: checked.error,
+          rawOutput: rawText,
+          finishReason,
+          completionTokens,
+        });
+
+        if (attempt === 1) {
+          messages.push({ role: "assistant", content: rawText });
+          messages.push({
+            role: "user",
+            content: `Your previous JSON failed validation: ${checked.error}. Fix this error and return valid JSON only.`,
+          });
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         lastError = `${provider} attempt ${attempt}: ${msg}`;
@@ -482,15 +590,60 @@ async function runWithProviderFallback<T>(params: {
           outputTokens: 0,
           ok: false,
         });
+        logFailure({
+          purpose: params.purpose,
+          provider,
+          attempt,
+          error: msg,
+          rawOutput: rawText,
+          finishReason,
+          completionTokens,
+        });
+        if (attempt === 1) {
+          messages.push({
+            role: "user",
+            content: `Previous attempt failed (${msg}). Please return valid JSON only matching the schema.`,
+          });
+        }
       }
     }
   }
 
   return {
-    output: params.fallback(lastError),
+    output: params.fallback(),
     provider: "template",
     fallbackReason: lastError,
   };
+}
+
+/**
+ * Renders sanitized context as plain labeled text (NOT raw JSON) so models in
+ * json_object mode never echo back the input JSON object instead of answering.
+ */
+function formatDecisionUserPrompt(context: SanitizedDecisionContext): string {
+  const historyLines =
+    context.recent_messages.length === 0
+      ? ["(none)"]
+      : context.recent_messages.map(
+          (m) => `- [${m.direction} ${m.status} ${m.created_at}] ${m.body}`
+        );
+
+  return [
+    "Choose the next action and draft the reminder message (or leave message_template empty for WAIT/ESCALATE).",
+    `Client Name (use verbatim in greeting): ${context.client_name}`,
+    `Language: ${context.language}`,
+    `Invoice Status: ${context.invoice_status}`,
+    `Invoice Amount (INR): ${context.amount_rupees}`,
+    `Outstanding Amount (INR): ${context.outstanding_rupees}`,
+    `Due Date (already passed): ${context.due_date}`,
+    `Days Overdue: ${context.days_overdue}`,
+    `Broken Promises: ${context.broken_promises}`,
+    `Past Invoices: ${context.past_invoices} (Late: ${context.past_late})`,
+    `Allowed Actions (MUST pick one of these): ${context.allowed_actions.join(", ")}`,
+    "Recent Messages (last 6):",
+    ...historyLines,
+    'Return ONLY a JSON object starting with {"action": ..., "reason": ..., "message_template": ...}.',
+  ].join("\n");
 }
 
 export async function generateAgentDecision(
@@ -498,7 +651,7 @@ export async function generateAgentDecision(
   options?: LlmAdapterOptions
 ): Promise<AdapterResult<AgentDecisionOutput>> {
   const systemPrompt = buildDecisionSystemPrompt(context.language);
-  const userPrompt = JSON.stringify(context);
+  const userPrompt = formatDecisionUserPrompt(context);
 
   return runWithProviderFallback<AgentDecisionOutput>({
     purpose: "agent_decision",
@@ -528,7 +681,7 @@ export async function generateAgentDecision(
       }
       return { ok: true, value: parsed.data };
     },
-    fallback: (reason) => buildFallbackDecision(context, reason),
+    fallback: () => buildFallbackDecision(context),
     options,
   });
 }

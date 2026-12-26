@@ -92,6 +92,9 @@ export default async function CaseDetailPage({
   }
 
   const decisionMessages = data.messages.filter((m) => m.action || m.reason);
+  const visibleChatMessages = data.messages.filter(
+    (m) => !(m.action === "ESCALATE" && m.status !== "SENT")
+  );
 
   return (
     <AppShell simNow={data.settings.sim_now}>
@@ -167,14 +170,14 @@ export default async function CaseDetailPage({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {data.messages.length === 0 ? (
+              {visibleChatMessages.length === 0 ? (
                 <EmptyState
                   title="No messages yet"
-                  description="Approved reminders and simulated client replies will appear here in Phase 3."
+                  description="Approved reminders and simulated client replies will appear here."
                 />
               ) : (
                 <div className="space-y-3">
-                  {data.messages.map((msg) => {
+                  {visibleChatMessages.map((msg) => {
                     const isOutbound = msg.direction === "OUTBOUND";
                     return (
                       <div

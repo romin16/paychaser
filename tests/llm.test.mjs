@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildPayLink } from "../src/lib/format.ts";
 import {
+  buildFallbackDecision,
   buildFallbackReplyParse,
   buildSanitizedDecisionContext,
   generateAgentDecision,
@@ -8,6 +10,7 @@ import {
   runWithConcurrency,
 } from "../src/lib/llm.ts";
 import { validateTemplateSafety } from "../src/lib/llm-guardrails.ts";
+import { countUnansweredReminders, hasRecentReminderWithin48h } from "../src/lib/rules.ts";
 
 const baseContext = buildSanitizedDecisionContext({
   clientName: "Rohan Tech Labs",
@@ -29,15 +32,40 @@ const baseContext = buildSanitizedDecisionContext({
   })),
 });
 
-test("buildSanitizedDecisionContext excludes phone/pay_token and caps messages at last 6", () => {
-  assert.equal(baseContext.first_name, "Rohan");
+test("buildSanitizedDecisionContext uses full client_name, excludes phone/pay_token, and caps messages at last 6", () => {
+  assert.equal(baseContext.client_name, "Rohan Tech Labs");
   assert.equal("phone" in baseContext, false);
   assert.equal("pay_token" in baseContext, false);
+  assert.equal("first_name" in baseContext, false);
   assert.equal(baseContext.recent_messages.length, 6);
   assert.equal(baseContext.recent_messages[0].body, "Message 3");
 });
 
-test("with no LLM keys set, decision falls back to safe deterministic templates in all 4 languages", async () => {
+test("buildPayLink builds full URL from APP_BASE_URL without double slashes", () => {
+  assert.equal(
+    buildPayLink("tok_abc", "https://paychaser.vercel.app/"),
+    "https://paychaser.vercel.app/pay/tok_abc"
+  );
+  assert.equal(
+    buildPayLink("tok_abc", "http://localhost:3000"),
+    "http://localhost:3000/pay/tok_abc"
+  );
+});
+
+test("rules ignore ESCALATE internal tasks when counting unanswered reminders and 48h gap", () => {
+  const msgs = [
+    {
+      direction: "OUTBOUND",
+      status: "SENT",
+      action: "ESCALATE",
+      created_at: "2026-12-26T09:00:00+05:30",
+    },
+  ];
+  assert.equal(countUnansweredReminders(msgs), 0);
+  assert.equal(hasRecentReminderWithin48h(msgs, "2026-12-26T10:30:00+05:30"), false);
+});
+
+test("with no LLM keys set, decision uses plain-language reason and full client_name in all 4 languages", async () => {
   for (const language of ["en", "hi", "mr", "hinglish"]) {
     const ctx = { ...baseContext, language };
     const res = await generateAgentDecision(ctx, {
@@ -49,11 +77,25 @@ test("with no LLM keys set, decision falls back to safe deterministic templates 
     });
     assert.equal(res.provider, "template");
     assert.equal(res.output.action, "REMIND_FIRM");
+    assert.match(res.output.message_template, /Rohan Tech Labs/);
+    // Plain-language reason must NOT contain provider error details
+    assert.doesNotMatch(res.output.reason, /sarvam|openai|No LLM API key/i);
     assert.deepEqual(
       validateTemplateSafety(res.output.action, res.output.message_template),
       { ok: true }
     );
   }
+});
+
+test("ESCALATE fallback returns internal task with empty message_template and plain reason", () => {
+  const out = buildFallbackDecision({
+    ...baseContext,
+    invoice_status: "DISPUTED",
+    allowed_actions: ["WAIT", "ESCALATE"],
+  });
+  assert.equal(out.action, "ESCALATE");
+  assert.equal(out.message_template, "");
+  assert.match(out.reason, /disputed/i);
 });
 
 test("with no LLM keys set, reply parser handles Hinglish promise and core intents", async () => {
@@ -77,18 +119,26 @@ test("with no LLM keys set, reply parser handles Hinglish promise and core inten
   assert.equal(unclear.confidence < 0.6, true);
 });
 
-test("Sarvam uses json_object, retries once on invalid placeholder, then succeeds", async () => {
+test("Sarvam retry includes exact validation error and bumps max_tokens to 1024", async () => {
   let calls = 0;
+  const failures = [];
   const recorded = [];
   const res = await generateAgentDecision(baseContext, {
     env: { LLM_PROVIDER: "sarvam", SARVAM_API_KEY: "test-sarvam-key" },
     cache: new Map(),
+    onFailure: (info) => failures.push(info),
     recordCall: async (entry) => recorded.push(entry),
     fetchImpl: async (url, init) => {
       calls += 1;
       const body = JSON.parse(String(init?.body ?? "{}"));
       assert.equal(String(url), "https://api.sarvam.ai/v2/chat/completions");
       assert.deepEqual(body.response_format, { type: "json_object" });
+      assert.equal(body.max_tokens, 1024);
+
+      if (calls === 2) {
+        const lastMsg = body.messages[body.messages.length - 1];
+        assert.match(lastMsg.content, /\{first_name\}/);
+      }
 
       const content =
         calls === 1
@@ -100,12 +150,12 @@ test("Sarvam uses json_object, retries once on invalid placeholder, then succeed
           : JSON.stringify({
               action: "REMIND_FIRM",
               reason: "Overdue 12 days.",
-              message_template: "Hi Rohan, pay {amount} overdue since {due_date}: {pay_link}",
+              message_template: "Hi Rohan Tech Labs, pay {amount} overdue since {due_date}: {pay_link}",
             });
 
       return new Response(
         JSON.stringify({
-          choices: [{ message: { content } }],
+          choices: [{ message: { content }, finish_reason: "stop" }],
           usage: { prompt_tokens: 100, completion_tokens: 40 },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
@@ -118,6 +168,8 @@ test("Sarvam uses json_object, retries once on invalid placeholder, then succeed
   assert.equal(recorded.length, 2);
   assert.equal(recorded[0].ok, false);
   assert.equal(recorded[1].ok, true);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].rawOutput ?? "", /\{first_name\}/);
 });
 
 test("falls back to OpenAI when Sarvam picks disallowed action twice", async () => {
@@ -129,6 +181,7 @@ test("falls back to OpenAI when Sarvam picks disallowed action twice", async () 
       OPENAI_API_KEY: "test-openai",
     },
     cache: new Map(),
+    onFailure: () => {},
     fetchImpl: async (url, init) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       if (String(url).includes("sarvam.ai")) {
@@ -139,9 +192,9 @@ test("falls back to OpenAI when Sarvam picks disallowed action twice", async () 
               {
                 message: {
                   content: JSON.stringify({
-                    action: "ESCALATE", // NOT in allowed_actions!
+                    action: "ESCALATE",
                     reason: "Disallowed action",
-                    message_template: "Hi {amount} {due_date} {pay_link}",
+                    message_template: "",
                   }),
                 },
               },
@@ -161,7 +214,7 @@ test("falls back to OpenAI when Sarvam picks disallowed action twice", async () 
                 content: JSON.stringify({
                   action: "REMIND_GENTLE",
                   reason: "Polite reminder via OpenAI fallback.",
-                  message_template: "Hi Rohan, {amount} overdue since {due_date}: {pay_link}",
+                  message_template: "Hi Rohan Tech Labs, {amount} overdue since {due_date}: {pay_link}",
                 }),
               },
             },
@@ -177,7 +230,7 @@ test("falls back to OpenAI when Sarvam picks disallowed action twice", async () 
   assert.equal(res.output.action, "REMIND_GENTLE");
 });
 
-test("daily call limit stops outbound LLM calls and falls back to template", async () => {
+test("daily call limit stops outbound LLM calls and falls back to plain-language template", async () => {
   let calledFetch = false;
   const res = await generateAgentDecision(baseContext, {
     env: {
@@ -195,6 +248,7 @@ test("daily call limit stops outbound LLM calls and falls back to template", asy
   assert.equal(calledFetch, false);
   assert.equal(res.provider, "template");
   assert.match(res.fallbackReason ?? "", /limit/i);
+  assert.doesNotMatch(res.output.reason, /limit/i);
 });
 
 test("in-memory cache avoids duplicate LLM calls for identical inputs", async () => {

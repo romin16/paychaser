@@ -8,8 +8,10 @@ import {
   ArrowRight,
   Check,
   CheckCheck,
-  Eye,
+  ChevronDown,
+  ChevronRight,
   Loader2,
+  ShieldAlert,
   X,
 } from "lucide-react";
 import { EmptyState } from "@/components/state-views";
@@ -43,12 +45,13 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [expandedContext, setExpandedContext] = useState<Record<string, boolean>>({});
+  const [expandedTech, setExpandedTech] = useState<Record<string, boolean>>({});
 
   async function handleSingle(
     messageId: string,
     decision: "approve" | "reject",
-    originalBody: string
+    originalBody: string,
+    isEscalationTask: boolean
   ) {
     setBusyId(messageId);
     setError(null);
@@ -57,7 +60,7 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
     try {
       const currentBody = (editedBodies[messageId] ?? originalBody).trim();
       const payload =
-        decision === "approve" && currentBody !== originalBody.trim()
+        decision === "approve" && !isEscalationTask && currentBody !== originalBody.trim()
           ? { decision, body: currentBody }
           : { decision };
 
@@ -73,8 +76,12 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
       }
       setNotice(
         decision === "approve"
-          ? "Draft approved and marked SENT."
-          : "Draft rejected."
+          ? isEscalationTask
+            ? "Escalation approved — case moved to ESCALATED (no client message sent)."
+            : "Draft approved and marked SENT."
+          : isEscalationTask
+            ? "Escalation task dismissed."
+            : "Draft rejected."
       );
       router.refresh();
     } catch (err) {
@@ -96,7 +103,7 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
         setError(data.error || `Approve all failed (HTTP ${res.status})`);
         return;
       }
-      setNotice(`Approved ${data.approvedCount ?? 0} draft(s).`);
+      setNotice(`Approved ${data.approvedCount ?? 0} item(s).`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error.");
@@ -113,7 +120,7 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
             Approvals
           </h1>
           <p className="text-sm text-[var(--muted-foreground)]">
-            Inspect what the agent saw, what it chose, and why before sending any message.
+            Review every drafted client message and internal escalation task before anything changes.
           </p>
         </div>
         <Button
@@ -147,8 +154,8 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
 
       {drafts.length === 0 ? (
         <EmptyState
-          title="No pending drafts"
-          description="Only one pending draft is allowed per invoice. Press Run agent on the Dashboard to generate drafts for eligible overdue invoices."
+          title="No pending approvals"
+          description="Only one pending draft or task is allowed per invoice. Press Run agent on the Dashboard to generate recommendations for eligible overdue invoices."
           action={
             <Link href="/">
               <Button variant="outline" size="sm">
@@ -161,26 +168,30 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
         <div className="space-y-4">
           {drafts.map((draft) => {
             const isBusy = busyId === draft.messageId || bulkBusy;
+            const isEscalationTask = draft.action === "ESCALATE";
             const currentBody = editedBodies[draft.messageId] ?? draft.body;
-            const isEdited = currentBody.trim() !== draft.body.trim();
-            const showContext = Boolean(expandedContext[draft.messageId]);
+            const isEdited = !isEscalationTask && currentBody.trim() !== draft.body.trim();
+            const showTech = Boolean(expandedTech[draft.messageId]);
 
             return (
-              <Card key={draft.messageId}>
+              <Card
+                key={draft.messageId}
+                className={isEscalationTask ? "border-purple-200 bg-purple-50/20" : undefined}
+              >
                 <CardHeader className="pb-3">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <CardTitle>{draft.clientName}</CardTitle>
                         <StatusBadge status={draft.invoiceStatus} />
-                        {draft.action ? (
-                          <Badge className="border-teal-200 bg-teal-50 font-mono text-[11px] text-teal-900">
-                            Chose: {draft.action}
+                        {isEscalationTask ? (
+                          <Badge className="border-purple-300 bg-purple-100 text-[11px] text-purple-950">
+                            <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                            Internal task · No client message
                           </Badge>
-                        ) : null}
-                        {draft.provider ? (
-                          <Badge className="border-[var(--border)] bg-[var(--muted)] text-[11px] text-[var(--foreground)]">
-                            {PROVIDER_LABELS[draft.provider] ?? draft.provider}
+                        ) : draft.action ? (
+                          <Badge className="border-teal-200 bg-teal-50 font-mono text-[11px] text-teal-900">
+                            {draft.action}
                           </Badge>
                         ) : null}
                       </div>
@@ -207,84 +218,121 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  {/* What it chose & why */}
-                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-3 text-xs md:grid-cols-2">
-                    <div className="space-y-1">
-                      <p className="font-semibold text-[var(--foreground)]">Why the agent chose this</p>
-                      <p className="text-[var(--muted-foreground)]">
-                        {draft.reason || "No reason recorded."}
-                      </p>
-                      {draft.fallbackReason ? (
-                        <p className="text-[11px] text-amber-800">
-                          Fallback note: {draft.fallbackReason}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <p className="font-semibold text-[var(--foreground)]">
-                        Allowed actions computed by code
-                      </p>
-                      <div className="flex flex-wrap gap-1">
-                        {draft.allowedActions.length > 0 ? (
-                          draft.allowedActions.map((act) => (
-                            <span
-                              key={act}
-                              className="rounded border border-[var(--border)] bg-[var(--card)] px-1.5 py-0.5 font-mono text-[10px]"
-                            >
-                              {act}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-[var(--muted-foreground)]">Not recorded</span>
-                        )}
-                      </div>
-                    </div>
+                  {/* Plain-language Why */}
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 p-3 text-sm">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                      Why
+                    </p>
+                    <p className="mt-1 text-sm text-[var(--foreground)]">
+                      {draft.reason || "Recommended based on overdue status and payment history."}
+                    </p>
                   </div>
 
-                  {/* What the agent saw (sanitized — phone number never sent) */}
-                  <div className="space-y-2">
+                  {isEscalationTask ? (
+                    <div className="rounded-lg border border-purple-200 bg-purple-50/70 p-3.5 text-sm text-purple-950">
+                      <p className="font-medium">Owner escalation task</p>
+                      <p className="mt-0.5 text-xs text-purple-900">
+                        Approving changes this invoice&apos;s status to <strong>ESCALATED</strong> and pauses automated reminders. No message is sent to the client.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor={`draft-${draft.messageId}`}
+                        className="text-xs font-medium text-[var(--foreground)]"
+                      >
+                        Draft message {isEdited ? "(edited)" : ""}
+                      </label>
+                      <Textarea
+                        id={`draft-${draft.messageId}`}
+                        value={currentBody}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          setEditedBodies((prev) => ({
+                            ...prev,
+                            [draft.messageId]: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
+
+                  {/* Collapsed Technical details */}
+                  <div className="border-t border-[var(--border)] pt-3">
                     <button
                       type="button"
                       onClick={() =>
-                        setExpandedContext((prev) => ({
+                        setExpandedTech((prev) => ({
                           ...prev,
                           [draft.messageId]: !prev[draft.messageId],
                         }))
                       }
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:underline"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                     >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      {showContext
-                        ? "Hide what the agent saw"
-                        : "Show what the agent saw (phone number excluded)"}
+                      {showTech ? (
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      Technical details
                     </button>
 
-                    {showContext && draft.contextSeen ? (
-                      <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-zinc-100">
-                        {JSON.stringify(draft.contextSeen, null, 2)}
-                      </pre>
-                    ) : null}
-                  </div>
+                    {showTech ? (
+                      <div className="mt-3 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--muted)]/30 p-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span>
+                            <strong className="text-[var(--foreground)]">Source:</strong>{" "}
+                            {draft.provider
+                              ? (PROVIDER_LABELS[draft.provider] ?? draft.provider)
+                              : "Unknown"}
+                          </span>
+                          <span>
+                            <strong className="text-[var(--foreground)]">Action:</strong>{" "}
+                            <code className="font-mono">{draft.action ?? "—"}</code>
+                          </span>
+                        </div>
 
-                  {/* Editable draft body */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor={`draft-${draft.messageId}`}
-                      className="text-xs font-medium text-[var(--foreground)]"
-                    >
-                      Draft message {isEdited ? "(edited)" : ""}
-                    </label>
-                    <Textarea
-                      id={`draft-${draft.messageId}`}
-                      value={currentBody}
-                      disabled={isBusy}
-                      onChange={(e) =>
-                        setEditedBodies((prev) => ({
-                          ...prev,
-                          [draft.messageId]: e.target.value,
-                        }))
-                      }
-                    />
+                        {draft.fallbackReason ? (
+                          <div className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-950">
+                            <span className="font-semibold">Provider fallback reason:</span>{" "}
+                            <span className="break-all font-mono text-[11px]">
+                              {draft.fallbackReason}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        <div className="space-y-1">
+                          <p className="font-semibold text-[var(--foreground)]">
+                            Allowed actions computed by code
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {draft.allowedActions.length > 0 ? (
+                              draft.allowedActions.map((act) => (
+                                <span
+                                  key={act}
+                                  className="rounded border border-[var(--border)] bg-[var(--card)] px-1.5 py-0.5 font-mono text-[10px]"
+                                >
+                                  {act}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[var(--muted-foreground)]">Not recorded</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {draft.contextSeen ? (
+                          <div className="space-y-1">
+                            <p className="font-semibold text-[var(--foreground)]">
+                              What the agent saw (phone number excluded)
+                            </p>
+                            <pre className="max-h-60 overflow-auto rounded-lg border border-[var(--border)] bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-zinc-100">
+                              {JSON.stringify(draft.contextSeen, null, 2)}
+                            </pre>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2">
@@ -292,22 +340,30 @@ export function ApprovalsClient({ drafts }: { drafts: ApprovalDraftItem[] }) {
                       variant="outline"
                       size="sm"
                       disabled={isBusy}
-                      onClick={() => handleSingle(draft.messageId, "reject", draft.body)}
+                      onClick={() =>
+                        handleSingle(draft.messageId, "reject", draft.body, isEscalationTask)
+                      }
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      Reject
+                      {isEscalationTask ? "Dismiss task" : "Reject"}
                     </Button>
                     <Button
                       size="sm"
-                      disabled={isBusy || !currentBody.trim()}
-                      onClick={() => handleSingle(draft.messageId, "approve", draft.body)}
+                      disabled={isBusy || (!isEscalationTask && !currentBody.trim())}
+                      onClick={() =>
+                        handleSingle(draft.messageId, "approve", draft.body, isEscalationTask)
+                      }
                     >
                       {busyId === draft.messageId ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                       ) : (
                         <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      {isEdited ? "Save & Approve" : "Approve"}
+                      {isEscalationTask
+                        ? "Approve escalation"
+                        : isEdited
+                          ? "Save & Approve"
+                          : "Approve"}
                     </Button>
                   </div>
                 </CardContent>

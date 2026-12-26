@@ -45,16 +45,28 @@ const LANGUAGE_PROMPT_NAMES: Record<string, string> = {
   hinglish: "Hinglish (Hindi written in Latin script mixed with simple English)",
 };
 
+const DECISION_JSON_EXAMPLES: Record<string, string> = {
+  en: '{"action":"REMIND_GENTLE","reason":"Invoice is overdue with no broken promises, so a polite reminder is appropriate.","message_template":"Hello Acme Traders, your payment of {amount} has been overdue since {due_date}. Please complete it here: {pay_link}. Thank you."}',
+  hi: '{"action":"REMIND_GENTLE","reason":"Invoice is overdue with no broken promises, so a polite reminder is appropriate.","message_template":"नमस्ते Acme Traders, {amount} का भुगतान {due_date} से लंबित है। कृपया यहाँ भुगतान करें: {pay_link}। धन्यवाद।"}',
+  mr: '{"action":"REMIND_GENTLE","reason":"Invoice is overdue with no broken promises, so a polite reminder is appropriate.","message_template":"नमस्कार Acme Traders, {amount} चे पेमेंट {due_date} पासून थकीत आहे. कृपया येथे भरा: {pay_link}. धन्यवाद."}',
+  hinglish: '{"action":"REMIND_GENTLE","reason":"Invoice is overdue with no broken promises, so a polite reminder is appropriate.","message_template":"Namaste Acme Traders, aapka {amount} payment {due_date} se pending hai. Kripya yahan complete karein: {pay_link}. Dhanyavaad."}',
+};
+
 export function buildDecisionSystemPrompt(language: string): string {
   const langName = LANGUAGE_PROMPT_NAMES[language] ?? "Hinglish";
+  const example = DECISION_JSON_EXAMPLES[language] ?? DECISION_JSON_EXAMPLES.hinglish;
   return [
-    'Respond with valid JSON only: {"action": string, "reason": string, "message_template": string}.',
-    `Pick one action from allowed_actions and write a concise payment reminder message_template in ${langName}.`,
-    "Allowed placeholders: ONLY {amount}, {due_date}, and {pay_link}. Never use any other placeholder (for example, do NOT write {first_name} or {name}; write the client's first name as plain text if desired).",
-    "Do not write any literal digits, currency numbers, or URLs outside those three placeholders.",
+    'Respond with valid JSON only containing exactly these 3 keys: "action", "reason", "message_template". Do NOT output input fields like client_name, due_date, or recent_messages.',
+    `Format example (replace action, reason, and client name with the actual case): ${example}`,
+    `Pick one action from allowed_actions. Write reason in plain, concise English for the business owner (no jargon, no error codes).`,
+    `If action is "WAIT" or "ESCALATE", set "message_template" to "" because no client message is sent for WAIT or internal ESCALATE owner tasks.`,
+    `Otherwise write a concise payment reminder message_template in ${langName} that matches the chosen action (e.g., mention instalments for OFFER_INSTALMENT, firmer tone for REMIND_FIRM).`,
+    'Greet the client using the EXACT full "Client Name" value from the user message as plain text (do NOT copy "Acme Traders").',
+    "Allowed placeholders: ONLY {amount}, {due_date}, and {pay_link}. {first_name}, {client_name}, {name}, and ALL other placeholders are STRICTLY FORBIDDEN.",
+    "Do not write any literal digits, invoice numbers, currency numbers, or URLs outside those three placeholders — code adds the invoice number and fills placeholders.",
     "The invoice due date ({due_date}) has already passed. Refer to it as overdue/pending since {due_date} — NEVER ask the client to pay by or before {due_date}.",
     "Keep the tone polite, professional, and respectful. Never include threats, legal intimidation, or shaming language.",
-  ].join(" ");
+  ].join("\n");
 }
 
 export const DECISION_SYSTEM_PROMPT = buildDecisionSystemPrompt("hinglish");
@@ -70,12 +82,18 @@ export function buildReplyUserMessage(replyText: string): string {
 
 export function renderMessageTemplate(
   template: string,
-  vars: { amount: string; dueDate: string; payLink: string }
+  vars: { amount: string; dueDate: string; payLink: string; invoiceNumber?: string }
 ): string {
-  return template
+  const substituted = template
     .replaceAll("{amount}", vars.amount)
     .replaceAll("{due_date}", vars.dueDate)
-    .replaceAll("{pay_link}", vars.payLink);
+    .replaceAll("{pay_link}", vars.payLink)
+    .trim();
+  if (!substituted) return "";
+  if (vars.invoiceNumber && !substituted.includes(vars.invoiceNumber)) {
+    return `Invoice ${vars.invoiceNumber}: ${substituted}`;
+  }
+  return substituted;
 }
 
 export function buildReplySystemPrompt(simulatedDate: string): string {
@@ -98,7 +116,8 @@ export function validateTemplateSafety(
   action: AgentAction,
   template: string
 ): { ok: true } | { ok: false; error: string } {
-  if (action === "WAIT") return { ok: true };
+  // WAIT and internal ESCALATE owner tasks do not send a client message.
+  if (action === "WAIT" || action === "ESCALATE") return { ok: true };
   for (const token of ALLOWED_PLACEHOLDERS) {
     if (!template.includes(token)) {
       return { ok: false, error: `Missing placeholder ${token}` };

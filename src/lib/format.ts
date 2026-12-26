@@ -53,3 +53,12 @@ export const LANGUAGE_LABELS = {
   mr: "Marathi",
   hinglish: "Hinglish",
 } as const;
+
+export function buildPayLink(payToken: string, baseUrlOverride?: string): string {
+  const rawBase =
+    baseUrlOverride ??
+    process.env.APP_BASE_URL?.trim() ??
+    "http://localhost:3000";
+  const base = rawBase.replace(/\/+$/, "");
+  return `${base}/pay/${payToken}`;
+}

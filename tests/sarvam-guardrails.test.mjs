@@ -4,13 +4,14 @@ import {
   DECISION_SYSTEM_PROMPT,
   REPLY_SYSTEM_PROMPT,
   checkReplyExpectation,
+  renderMessageTemplate,
   validateTemplateSafety,
 } from "../src/lib/llm-guardrails.ts";
 
 test("template safety accepts valid template with exact allowed placeholders", () => {
   const result = validateTemplateSafety(
     "REMIND_FIRM",
-    "Hi Rohan, aapka {amount} payment {due_date} se pending hai. Please pay here: {pay_link}"
+    "Hi Rohan Tech Labs, aapka {amount} payment {due_date} se pending hai. Please pay here: {pay_link}"
   );
   assert.deepEqual(result, { ok: true });
 });
@@ -39,6 +40,11 @@ test("template safety rejects other unknown placeholders and stray braces", () =
   assert.equal(stray.ok, false);
 });
 
+test("template safety allows WAIT and internal ESCALATE with empty template", () => {
+  assert.deepEqual(validateTemplateSafety("WAIT", ""), { ok: true });
+  assert.deepEqual(validateTemplateSafety("ESCALATE", ""), { ok: true });
+});
+
 test("template safety still rejects missing placeholders, literal digits, and URLs", () => {
   assert.equal(
     validateTemplateSafety("REMIND_GENTLE", "Hi, {amount} pending since {due_date}.").ok,
@@ -58,7 +64,34 @@ test("template safety still rejects missing placeholders, literal digits, and UR
     ).ok,
     false
   );
-  assert.deepEqual(validateTemplateSafety("WAIT", ""), { ok: true });
+});
+
+test("renderMessageTemplate substitutes placeholders and prepends invoice number once", () => {
+  const rendered = renderMessageTemplate(
+    "Hello Rohan Tech Labs, {amount} overdue since {due_date}: {pay_link}",
+    {
+      amount: "₹84,000",
+      dueDate: "14 Dec 2026",
+      payLink: "https://paychaser.example/pay/tok123",
+      invoiceNumber: "INV-2026-104",
+    }
+  );
+  assert.equal(
+    rendered,
+    "Invoice INV-2026-104: Hello Rohan Tech Labs, ₹84,000 overdue since 14 Dec 2026: https://paychaser.example/pay/tok123"
+  );
+
+  // Does not duplicate if already present
+  const noDup = renderMessageTemplate(
+    "Invoice INV-2026-104: {amount} overdue since {due_date}: {pay_link}",
+    {
+      amount: "₹84,000",
+      dueDate: "14 Dec 2026",
+      payLink: "https://paychaser.example/pay/tok123",
+      invoiceNumber: "INV-2026-104",
+    }
+  );
+  assert.equal((noDup.match(/INV-2026-104/g) || []).length, 1);
 });
 
 test("reply system prompt defines all 5 intents with 'Kal pakka bhej dunga' = PROMISE", () => {
@@ -96,9 +129,14 @@ test("reply expectation accepts PROMISE on 2026-12-27 and rejects HARDSHIP misma
   assert.match(mismatch.error, /Expected intent PROMISE, got HARDSHIP/);
 });
 
-test("decision system prompt forbids pay-by due date, threats, and extra placeholders", () => {
+test("decision system prompt includes exact JSON example, forbids {first_name}, pay-by due date, and threats", () => {
+  assert.match(DECISION_SYSTEM_PROMPT, /Format example/i);
+  assert.match(DECISION_SYSTEM_PROMPT, /"action"/);
+  assert.match(DECISION_SYSTEM_PROMPT, /"reason"/);
+  assert.match(DECISION_SYSTEM_PROMPT, /"message_template"/);
   assert.match(DECISION_SYSTEM_PROMPT, /already passed/i);
   assert.match(DECISION_SYSTEM_PROMPT, /never ask/i);
-  assert.match(DECISION_SYSTEM_PROMPT, /no.*threat|never include threats/i);
+  assert.match(DECISION_SYSTEM_PROMPT, /never include threats/i);
   assert.match(DECISION_SYSTEM_PROMPT, /\{first_name\}/);
+  assert.match(DECISION_SYSTEM_PROMPT, /STRICTLY FORBIDDEN/i);
 });

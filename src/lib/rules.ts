@@ -9,6 +9,7 @@ export interface RuleMessageInput {
   direction: MessageDirection;
   status: MessageStatus;
   created_at: string; // ISO-8601
+  action?: AgentAction | null;
 }
 
 export interface RiskInput {
@@ -186,7 +187,7 @@ export function countUnansweredReminders(messages: RuleMessageInput[]): number {
   }
   let count = 0;
   for (const msg of messages) {
-    if (msg.direction === "OUTBOUND" && msg.status === "SENT") {
+    if (msg.direction === "OUTBOUND" && msg.status === "SENT" && msg.action !== "ESCALATE") {
       const ms = new Date(msg.created_at).getTime();
       if (ms > latestInboundMs) count += 1;
     }
@@ -203,7 +204,7 @@ export function hasRecentReminderWithin48h(
 ): boolean {
   const nowMs = toDate(simNow).getTime();
   for (const msg of messages) {
-    if (msg.direction === "OUTBOUND" && msg.status === "SENT") {
+    if (msg.direction === "OUTBOUND" && msg.status === "SENT" && msg.action !== "ESCALATE") {
       const sentMs = new Date(msg.created_at).getTime();
       const diffMs = nowMs - sentMs;
       if (diffMs >= 0 && diffMs < 48 * MS_PER_HOUR) {

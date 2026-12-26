@@ -1,6 +1,6 @@
 import "server-only";
 import { getPool } from "./db";
-import { formatIstDate, formatPaise } from "./format";
+import { buildPayLink, formatIstDate, formatPaise } from "./format";
 import {
   buildSanitizedDecisionContext,
   generateAgentDecision,
@@ -121,7 +121,7 @@ export async function runAgentLoop(options?: {
       `SELECT invoice_id, state FROM promises`
     ),
     pool.query(
-      `SELECT invoice_id, direction, status, body, created_at
+      `SELECT invoice_id, direction, status, body, action, created_at
        FROM messages
        ORDER BY created_at ASC`
     ),
@@ -143,7 +143,13 @@ export async function runAgentLoop(options?: {
 
   const messagesByInv = new Map<
     string,
-    Array<{ direction: MessageDirection; status: MessageStatus; body: string; created_at: string }>
+    Array<{
+      direction: MessageDirection;
+      status: MessageStatus;
+      body: string;
+      action: AgentAction | null;
+      created_at: string;
+    }>
   >();
   for (const r of messagesRes.rows) {
     const id = String(r.invoice_id);
@@ -152,6 +158,7 @@ export async function runAgentLoop(options?: {
       direction: String(r.direction) as MessageDirection,
       status: String(r.status) as MessageStatus,
       body: String(r.body),
+      action: r.action ? (String(r.action) as AgentAction) : null,
       created_at: toIso(r.created_at),
     });
     messagesByInv.set(id, list);
@@ -175,7 +182,13 @@ export async function runAgentLoop(options?: {
     brokenPromises: number;
     daysOverdue: number;
     allowedActions: AgentAction[];
-    messages: Array<{ direction: MessageDirection; status: MessageStatus; body: string; created_at: string }>;
+    messages: Array<{
+      direction: MessageDirection;
+      status: MessageStatus;
+      body: string;
+      action: AgentAction | null;
+      created_at: string;
+    }>;
   }> = [];
 
   const summary: AgentRunSummary = {
@@ -248,6 +261,7 @@ export async function runAgentLoop(options?: {
         messages: invMessages.map((m) => ({
           direction: m.direction,
           status: m.status,
+          action: m.action,
           created_at: m.created_at,
         })),
         sendFrom,
@@ -347,12 +361,16 @@ export async function runAgentLoop(options?: {
       continue;
     }
 
+    const isEscalationTask = action === "ESCALATE";
     const outstandingPaise = Math.max(0, candidate.amountPaise - candidate.paidPaise);
-    const renderedBody = renderMessageTemplate(message_template, {
-      amount: formatPaise(outstandingPaise),
-      dueDate: formatIstDate(candidate.dueDate),
-      payLink: `/pay/${candidate.payToken}`,
-    });
+    const renderedBody = isEscalationTask
+      ? "Internal owner task: review and approve escalation. No message will be sent to the client."
+      : renderMessageTemplate(message_template, {
+          amount: formatPaise(outstandingPaise),
+          dueDate: formatIstDate(candidate.dueDate),
+          payLink: buildPayLink(candidate.payToken),
+          invoiceNumber: candidate.number,
+        });
 
     const client = await pool.connect();
     try {
@@ -447,13 +465,6 @@ export async function approveDraft(
     const sendFrom = String(settingsRes.rows[0].send_from);
     const sendTo = String(settingsRes.rows[0].send_to);
 
-    if (!isWithinSendWindow(simNow, sendFrom, sendTo)) {
-      throw new HttpStatusError(
-        409,
-        `Cannot send outside sending window (${sendFrom.slice(0, 5)}–${sendTo.slice(0, 5)} IST).`
-      );
-    }
-
     const msgRes = await client.query(
       `SELECT m.id, m.invoice_id, m.body, m.status, m.action, i.status AS invoice_status
        FROM messages m
@@ -473,6 +484,49 @@ export async function approveDraft(
     const invoiceId = String(row.invoice_id);
     const invoiceStatus = String(row.invoice_status) as InvoiceStatus;
     const action = row.action ? (String(row.action) as AgentAction) : null;
+
+    // Internal ESCALATE owner tasks send NO client message and only transition invoice state.
+    if (action === "ESCALATE") {
+      await client.query(
+        `UPDATE messages
+         SET status = 'REJECTED',
+             review_note = 'Internal escalation approved — no client message sent.'
+         WHERE id = $1`,
+        [messageId]
+      );
+      await client.query(
+        `INSERT INTO events (invoice_id, type, actor, detail, created_at)
+         VALUES ($1, 'ESCALATION_TASK_APPROVED', 'OWNER', $2::jsonb, $3)`,
+        [invoiceId, JSON.stringify({ message_id: messageId, internal_task: true }), simNow]
+      );
+
+      let newInvoiceStatus: InvoiceStatus | null = null;
+      if (invoiceStatus !== "PAID" && invoiceStatus !== "ESCALATED") {
+        const tr = await transitionInvoiceStatus(
+          client,
+          {
+            invoiceId,
+            event: "ESCALATION_APPROVED",
+            actor: "OWNER",
+            at: simNow,
+            detail: { message_id: messageId, internal_task: true },
+          },
+          { manageTransaction: false }
+        );
+        newInvoiceStatus = tr.to;
+      }
+
+      await client.query("COMMIT");
+      return { messageId, invoiceId, status: "SENT", newInvoiceStatus };
+    }
+
+    if (!isWithinSendWindow(simNow, sendFrom, sendTo)) {
+      throw new HttpStatusError(
+        409,
+        `Cannot send outside sending window (${sendFrom.slice(0, 5)}–${sendTo.slice(0, 5)} IST).`
+      );
+    }
+
     const originalBody = String(row.body);
     const finalBody = editedBody !== undefined ? editedBody.trim() : originalBody;
     if (!finalBody) {
@@ -497,20 +551,7 @@ export async function approveDraft(
     );
 
     let newInvoiceStatus: InvoiceStatus | null = null;
-    if (action === "ESCALATE" && invoiceStatus !== "PAID" && invoiceStatus !== "ESCALATED") {
-      const tr = await transitionInvoiceStatus(
-        client,
-        {
-          invoiceId,
-          event: "ESCALATION_APPROVED",
-          actor: "OWNER",
-          at: simNow,
-          detail: { message_id: messageId },
-        },
-        { manageTransaction: false }
-      );
-      newInvoiceStatus = tr.to;
-    } else if (invoiceStatus === "NEW") {
+    if (invoiceStatus === "NEW") {
       const tr = await transitionInvoiceStatus(
         client,
         {
@@ -594,16 +635,18 @@ export async function approveAllDrafts(): Promise<{
   const sendFrom = String(settingsRes.rows[0].send_from);
   const sendTo = String(settingsRes.rows[0].send_to);
 
-  if (!isWithinSendWindow(simNow, sendFrom, sendTo)) {
+  const draftsRes = await pool.query(
+    `SELECT id, action FROM messages WHERE status = 'DRAFT' ORDER BY created_at ASC`
+  );
+  const hasClientMessageDraft = draftsRes.rows.some(
+    (row) => String(row.action ?? "") !== "ESCALATE"
+  );
+  if (hasClientMessageDraft && !isWithinSendWindow(simNow, sendFrom, sendTo)) {
     throw new HttpStatusError(
       409,
-      `Cannot approve all outside sending window (${sendFrom.slice(0, 5)}–${sendTo.slice(0, 5)} IST).`
+      `Cannot approve client messages outside sending window (${sendFrom.slice(0, 5)}–${sendTo.slice(0, 5)} IST).`
     );
   }
-
-  const draftsRes = await pool.query(
-    `SELECT id FROM messages WHERE status = 'DRAFT' ORDER BY created_at ASC`
-  );
   const results: ApprovalActionResult[] = [];
   for (const row of draftsRes.rows) {
     results.push(await approveDraft(String(row.id)));
