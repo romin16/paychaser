@@ -12,18 +12,16 @@ PayChaser splits responsibility cleanly: **code owns money, dates, risk, state t
 
 ## Live Demo
 
-- **Live URL:** https://paychaser-caiq732xd-romin3.vercel.app
+- **Live URL:** https://paychaser-delta.vercel.app
 
 ## Screenshots
 
-<!-- Add final screenshots from your deployed URL before submitting -->
-
 | Screen | Preview |
 | --- | --- |
-| Dashboard (`/`) | `docs/screenshots/dashboard.png` *(to be added)* |
-| Approvals (`/approvals`) | `docs/screenshots/approvals.png` *(to be added)* |
-| Case inbox & timeline (`/cases/[id]`) | `docs/screenshots/case.png` *(to be added)* |
-| Simulated payment page (`/pay/[token]`) | `docs/screenshots/pay.png` *(to be added)* |
+| Dashboard (`/`) | ![Dashboard](docs/screenshots/dashboard.png) |
+| Approvals (`/approvals`) | ![Approvals](docs/screenshots/approvals.png) |
+| Upload CSV (`/upload`) | ![Upload CSV](docs/screenshots/upload.png) |
+| Simulated payment page (`/pay/[token]`) | ![Simulated payment page](docs/screenshots/pay.png) |
 
 ## Features
 
